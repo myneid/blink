@@ -31,6 +31,7 @@ private final class PluginAssets: NSObject, WKURLSchemeHandler {
 /// A plugin's web view, as a UIKit controller so it can fill a Blink tab.
 @MainActor final class PluginWebController: UIViewController {
   let package: PluginPackage
+  private var browser: BrowserPane?
   private let coordinator: PluginWebView.Bridge
   private(set) var webView: WKWebView!
 
@@ -58,13 +59,27 @@ private final class PluginAssets: NSObject, WKURLSchemeHandler {
     url.scheme = "blink-plugin"
     url.host = package.manifest.id
     url.path = "/" + package.manifest.entry
-    if let entry = url.url { webView.load(URLRequest(url: entry)) }
     self.webView = webView
-    view = webView
+    if BrowserPane.accepts(package) {
+      let pane = BrowserPane(controls:webView)
+      browser = pane
+      let container = UIView()
+      for item in [pane.guest, webView] { item.translatesAutoresizingMaskIntoConstraints = false; container.addSubview(item) }
+      let guide = container.safeAreaLayoutGuide
+      NSLayoutConstraint.activate([
+        pane.guest.topAnchor.constraint(equalTo:guide.topAnchor), pane.guest.leadingAnchor.constraint(equalTo:guide.leadingAnchor),
+        pane.guest.trailingAnchor.constraint(equalTo:guide.trailingAnchor), webView.topAnchor.constraint(equalTo:pane.guest.bottomAnchor),
+        webView.leadingAnchor.constraint(equalTo:guide.leadingAnchor), webView.trailingAnchor.constraint(equalTo:guide.trailingAnchor),
+        webView.bottomAnchor.constraint(equalTo:guide.bottomAnchor), webView.heightAnchor.constraint(equalTo:guide.heightAnchor,multiplier:0.40)
+      ])
+      view = container
+    } else { view = webView }
+    if let entry = url.url { webView.load(URLRequest(url: entry)) }
   }
 
   /// Stops the app: its database sessions, tunnels and script bridge.
   func shutdown() {
+    browser?.stop(); browser = nil
     webView?.configuration.userContentController.removeScriptMessageHandler(forName: "blink", contentWorld: .page)
     webView?.navigationDelegate = nil
     webView?.stopLoading()
@@ -176,4 +191,113 @@ struct PluginWebView: UIViewControllerRepresentable {
     }), writable: false, configurable: false});
   })();
   """
+}
+
+// Guest content is never loaded in the control WebView. The guest receives
+// only a bounded log sink; no terminal, plugin SDK or host command handler.
+@MainActor private final class BrowserPane: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+  static let id = "org.blink.browser"
+  static func accepts(_ package: PluginPackage) -> Bool {
+    let bundled = Bundle.main.resourceURL?.appendingPathComponent("Plugins/" + id).resolvingSymlinksInPath().standardizedFileURL
+    return package.manifest.id == id && package.root == bundled
+  }
+
+  let guest: WKWebView
+  weak var controls: WKWebView?
+  private var emitted = 0
+  private var since = Date()
+  init(controls: WKWebView) {
+    self.controls = controls
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    config.userContentController.addUserScript(WKUserScript(source: """
+      (() => {
+        const emit = (level, args) => {
+          const parts = args.slice(0,16).map(x => {
+            try { return (typeof x === 'string' ? x : JSON.stringify(x) ?? String(x)).slice(0,2048); }
+            catch (_) { return '[unserializable]'; }
+          });
+          window.webkit.messageHandlers.guestLog.postMessage((level + ': ' + parts.join(' ')).slice(0,4096));
+        };
+        for (const level of ['log','info','debug','warn','error']) {
+          const original = console[level].bind(console);
+          console[level] = (...args) => { original(...args); emit(level,args); };
+        }
+        addEventListener('error', e => emit('error',[e.message]));
+        addEventListener('unhandledrejection', e => emit('error',[String(e.reason)]));
+      })();
+      """, injectionTime:.atDocumentStart, forMainFrameOnly:true))
+    guest = WKWebView(frame:.zero, configuration:config)
+    super.init()
+    guest.navigationDelegate = self
+    // Weak proxy prevents WKUserContentController from retaining the pane forever.
+    guest.configuration.userContentController.add(WeakBrowserHandler(self), name:"guestLog")
+    controls.configuration.userContentController.add(WeakBrowserHandler(self), name:"browser")
+  }
+
+  func stop() {
+    guest.stopLoading()
+    guest.configuration.userContentController.removeScriptMessageHandler(forName:"guestLog")
+    controls?.configuration.userContentController.removeScriptMessageHandler(forName:"browser")
+    guest.navigationDelegate = nil
+  }
+  private func send(_ type: String, _ text: String) {
+    controls?.callAsyncJavaScript("window.browserEvent?.({type:t,text:s})",
+      arguments:["t":type,"s":String(text.prefix(8192))], in:nil, in:.page, completionHandler:nil)
+  }
+  static func allowed(_ url: URL?) -> Bool {
+    guard let u = url, ["http","https"].contains(u.scheme?.lowercased() ?? ""), u.user == nil,
+          u.password == nil, !(u.host ?? "").isEmpty else { return false }
+    return true
+  }
+  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+               decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+    decisionHandler(action.targetFrame != nil && Self.allowed(action.request.url) ? .allow : .cancel)
+  }
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    send("navigation", webView.url?.absoluteString ?? "")
+  }
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    if (error as NSError).code != NSURLErrorCancelled { send("error",error.localizedDescription) }
+  }
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    send("error",error.localizedDescription)
+  }
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard message.frameInfo.isMainFrame else { return }
+    if message.webView === guest, message.name == "guestLog", let text = message.body as? String {
+      if Date().timeIntervalSince(since) > 1 { since = Date(); emitted = 0 }
+      guard emitted < 100 else { return }; emitted += 1
+      send("log",String(text.prefix(4096))); return
+    }
+    guard message.webView === controls, message.name == "browser",
+          message.frameInfo.request.url?.scheme == "blink-plugin",
+          message.frameInfo.request.url?.host == Self.id,
+          let req = message.body as? [String:Any], let action = req["action"] as? String else { return }
+    let value = req["value"] as? String ?? ""
+    guard value.utf8.count <= 16384 else { send("error","Input too long"); return }
+    switch action {
+    case "go":
+      guard let url = URL(string:value), Self.allowed(url) else { send("error","Enter an HTTP or HTTPS URL without credentials"); return }
+      guest.load(URLRequest(url:url))
+    case "back": if guest.canGoBack { guest.goBack() }
+    case "forward": if guest.canGoForward { guest.goForward() }
+    case "reload": guest.reload()
+    case "eval":
+      guard Self.allowed(guest.url) else { send("error","Open a web page first"); return }
+      guest.evaluateJavaScript(value) { [weak self] result, error in
+        if let error { self?.send("error",error.localizedDescription) }
+        else { self?.send("result",result.map { String(describing:$0) } ?? "undefined") }
+      }
+    default: send("error","Unknown command")
+    }
+  }
+}
+
+@MainActor private final class WeakBrowserHandler: NSObject, WKScriptMessageHandler {
+  weak var target: BrowserPane?
+  init(_ target: BrowserPane) { self.target = target }
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    target?.userContentController(controller,didReceive:message)
+  }
 }
