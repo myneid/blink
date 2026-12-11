@@ -69,14 +69,16 @@ import StoreKit
     guard setting("BELL_RELAY_ENABLED", fallback: "YES") != "NO" else {
       return BellTower(relay: UnavailableBellRelay(error: BellSetupError.disabled))
     }
+    // The push token's environment follows how the app was signed, not the
+    // build configuration: Swift DEBUG is not defined in Blink's Debug builds.
+    let defaultEnvironment = provisionedAPNsEnvironment() ?? "production"
     #if DEBUG
-    let defaultEnvironment = "sandbox"
     // Diagnostic launch overrides remain available for Carlos's development Relay.
     let address = UserDefaults.standard.string(forKey: "BellRelayURL") ?? setting("BELL_RELAY_URL", fallback: "https://bell.blink.sh")
     let environment = UserDefaults.standard.string(forKey: "BellAPNsEnvironment") ?? setting("BELL_APNS_ENVIRONMENT", fallback: defaultEnvironment)
     #else
     let address = setting("BELL_RELAY_URL", fallback: "https://bell.blink.sh")
-    let environment = setting("BELL_APNS_ENVIRONMENT", fallback: "production")
+    let environment = setting("BELL_APNS_ENVIRONMENT", fallback: defaultEnvironment)
     #endif
     guard let url = URL(string: address), let topic = Bundle.main.bundleIdentifier else {
       return BellTower(relay: UnavailableBellRelay(error: LiveBellRelay.Failure.configuration))
@@ -85,6 +87,27 @@ import StoreKit
     guard configuration.isValid else { return BellTower(relay: UnavailableBellRelay(error: LiveBellRelay.Failure.configuration)) }
     do { return BellTower(relay: try LiveBellRelay(configuration: configuration, proofProvider: BellAppPurchaseProof())) }
     catch { return BellTower(relay: UnavailableBellRelay(error: error)) }
+  }
+
+  /// "sandbox" or "production" from the aps-environment entitlement in the
+  /// embedded provisioning profile. Xcode development builds carry a profile
+  /// with "development"; Ad Hoc builds one with "production". TestFlight and
+  /// App Store installs carry none, and always get production tokens: nil.
+  nonisolated static func provisionedAPNsEnvironment(bundle: Bundle = .main) -> String? {
+    guard let url = bundle.url(forResource: "embedded", withExtension: "mobileprovision"),
+          let data = try? Data(contentsOf: url) else { return nil }
+    return apnsEnvironment(fromProfile: data)
+  }
+
+  /// The profile is a CMS envelope around a plain XML property list.
+  nonisolated static func apnsEnvironment(fromProfile data: Data) -> String? {
+    guard let start = data.range(of: Data("<?xml".utf8)),
+          let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+          let plist = try? PropertyListSerialization.propertyList(
+            from: data.subdata(in: start.lowerBound..<end.upperBound), format: nil) as? [String: Any],
+          let entitlements = plist["Entitlements"] as? [String: Any],
+          let aps = entitlements["aps-environment"] as? String else { return nil }
+    return aps == "development" ? "sandbox" : "production"
   }
 }
 
