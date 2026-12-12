@@ -130,14 +130,39 @@ extension MockBellRelay: BellRelayOperations {
     self.configuration = configuration
     self.proofProvider = proofProvider
     self.session = session ?? URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
-    self.journalURL = try journalURL ?? FileManager.default.url(for: .applicationSupportDirectory,
+    let legacy = try journalURL ?? FileManager.default.url(for: .applicationSupportDirectory,
       in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Bell/RelayOperations.json")
-    do { journal = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: self.journalURL)) }
-    catch CocoaError.fileReadNoSuchFile { journal = Journal(endpointKey: try Self.random(32).base64EncodedString()) }
-    if let origin = journal.relayOrigin, let configuration = configuration,
-       origin != configuration.baseURL.absoluteString { throw Failure.configuration }
-    if journal.relayOrigin == nil { journal.relayOrigin = configuration?.baseURL.absoluteString }
-    // Corrupt/unreadable journals must never reset credentials or duplicate Bells.
+    guard let config = configuration, config.isValid else { throw Failure.configuration }
+    let origin = config.baseURL.absoluteString
+    let scoped = Self.scopedURL(legacy, origin: origin)
+    // Never migrate or relabel credentials. A pre-upgrade journal stays in
+    // place for its original relay; new relays have independent identities.
+    if let data = try Self.readJournal(scoped) {
+      let saved = try JSONDecoder().decode(Journal.self, from: data)
+      guard saved.relayOrigin == origin else { throw Failure.configuration }
+      self.journalURL = scoped
+      journal = saved
+    } else if let data = try Self.readJournal(legacy),
+              try JSONDecoder().decode(OriginHeader.self, from: data).relayOrigin == origin {
+      self.journalURL = legacy
+      journal = try JSONDecoder().decode(Journal.self, from: data)
+    } else {
+      self.journalURL = scoped
+      journal = Journal(relayOrigin: origin, endpointKey: try Self.random(32).base64EncodedString())
+    }
+  }
+
+  private struct OriginHeader: Decodable { let relayOrigin: String }
+
+  static func scopedURL(_ legacy: URL, origin: String) -> URL {
+    let digest = hex(Data(SHA256.hash(data: Data(origin.utf8))))
+    return legacy.deletingPathExtension().appendingPathExtension(digest).appendingPathExtension("json")
+  }
+
+  private static func readJournal(_ url: URL) throws -> Data? {
+    // Permission failures and corruption must not silently reset credentials.
+    do { return try Data(contentsOf: url) }
+    catch CocoaError.fileReadNoSuchFile { return nil }
   }
 
   private func status(_ record: Record) -> BellOperationStatus {
