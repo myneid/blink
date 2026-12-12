@@ -497,8 +497,8 @@ extension MockBellRelay: BellRelayOperations {
 }
 
 // MARK: Nearby device pairing
-// Only public keys and authenticated ciphertext cross the camera. Each new
-// receiver screen owns a fresh in-memory private key, never written to disk.
+// A fresh QR secret authenticates the nearby handshake. It is never advertised
+// via Bonjour or transmitted over TCP. Both peers contribute ephemeral keys.
 struct BellPairing {
   enum Problem: LocalizedError {
     case invalid, duplicate, unavailable
@@ -512,20 +512,24 @@ struct BellPairing {
   }
 
   private let key = Curve25519.KeyAgreement.PrivateKey()
-  private static let requestPrefix = "blink-join:1:"
-  private static let responsePrefix = "blink-share:1:"
-  var request: String { Self.requestPrefix + key.publicKey.rawRepresentation.base64EncodedString() }
+  private let secret: Data
+  private static let prefix = "blink-pair:2:"
+  static let serviceType = "_blinkbell._tcp"
 
-  static func fingerprint(_ request: String) throws -> String {
-    _ = try recipient(request)
-    return SHA256.hash(data: Data(request.utf8)).prefix(6).map { String(format: "%02X", $0) }.joined()
+  init() {
+    secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
   }
 
-  private static func recipient(_ request: String) throws -> Curve25519.KeyAgreement.PublicKey {
-    guard request.hasPrefix(requestPrefix), request.utf8.count == requestPrefix.count + 44,
-          let data = Data(base64Encoded: String(request.dropFirst(requestPrefix.count))),
-          data.count == 32 else { throw Problem.invalid }
-    return try Curve25519.KeyAgreement.PublicKey(rawRepresentation: data)
+  init(scanning code: String) throws {
+    guard code.hasPrefix(Self.prefix), code.utf8.count == Self.prefix.count + 44,
+          let bytes = Data(base64Encoded: String(code.dropFirst(Self.prefix.count))),
+          bytes.count == 32 else { throw Problem.invalid }
+    secret = bytes
+  }
+
+  var code: String { Self.prefix + secret.base64EncodedString() }
+  var serviceName: String {
+    "Bell-" + SHA256.hash(data: secret).prefix(16).map { String(format: "%02x", $0) }.joined()
   }
 
   static func validate(_ bell: Bell) throws {
@@ -535,26 +539,35 @@ struct BellPairing {
           Data(base64Encoded: bell.contentSecret ?? "")?.count == 32 else { throw Problem.invalid }
   }
 
-  private func shared(_ peer: Curve25519.KeyAgreement.PublicKey, scope: String) throws -> SymmetricKey {
-    try key.sharedSecretFromKeyAgreement(with: peer).hkdfDerivedSymmetricKey(
-      using: SHA256.self, salt: Data("blink-pairing-v1".utf8), sharedInfo: Data(scope.utf8), outputByteCount: 32)
+  private func challenge(_ publicKey: Data, scope: String) -> Data {
+    Data("blink-join-v2:".utf8) + publicKey + Data(scope.utf8)
   }
 
-  static func seal(_ bell: Bell, request: String, scope: String) throws -> String {
-    try validate(bell)
-    let sender = BellPairing()
-    let secret = try sender.shared(recipient(request), scope: scope)
-    let box = try ChaChaPoly.seal(JSONEncoder().encode(bell), using: secret)
-    return responsePrefix + (sender.key.publicKey.rawRepresentation + box.combined).base64EncodedString()
+  func request(scope: String) -> Data {
+    let pub = key.publicKey.rawRepresentation
+    let tag = HMAC<SHA256>.authenticationCode(for: challenge(pub, scope: scope), using: SymmetricKey(data: secret))
+    return pub + Data(tag)
   }
 
-  func open(_ response: String, scope: String) throws -> Bell {
-    guard response.hasPrefix(Self.responsePrefix), response.utf8.count <= 1600,
-          let data = Data(base64Encoded: String(response.dropFirst(Self.responsePrefix.count))),
-          data.count > 60 else { throw Problem.invalid }
-    let peer = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: data.prefix(32))
-    let box = try ChaChaPoly.SealedBox(combined: data.dropFirst(32))
-    let plain = try ChaChaPoly.open(box, using: shared(peer, scope: scope))
+  private func shared(_ peer: Data, scope: String) throws -> SymmetricKey {
+    let publicKey = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peer)
+    return try key.sharedSecretFromKeyAgreement(with: publicKey).hkdfDerivedSymmetricKey(
+      using: SHA256.self, salt: secret, sharedInfo: Data(("blink-share-v2:" + scope).utf8), outputByteCount: 32)
+  }
+
+  func seal(_ bell: Bell, request: Data, scope: String) throws -> Data {
+    let pub = request.prefix(32)
+    guard request.count == 64, HMAC<SHA256>.isValidAuthenticationCode(request.suffix(32),
+      authenticating: challenge(pub, scope: scope), using: SymmetricKey(data: secret)) else { throw Problem.invalid }
+    try Self.validate(bell)
+    let box = try ChaChaPoly.seal(JSONEncoder().encode(bell), using: shared(pub, scope: scope))
+    return key.publicKey.rawRepresentation + box.combined
+  }
+
+  func open(_ response: Data, scope: String) throws -> Bell {
+    guard response.count > 60, response.count <= 2048 else { throw Problem.invalid }
+    let box = try ChaChaPoly.SealedBox(combined: response.dropFirst(32))
+    let plain = try ChaChaPoly.open(box, using: shared(response.prefix(32), scope: scope))
     let bell = try JSONDecoder().decode(Bell.self, from: plain)
     try Self.validate(bell)
     return bell

@@ -233,30 +233,31 @@ Relay owns queue retries; Tower forwards foreground/inactive and APNs endpoint e
 
 Cleanup removes acknowledged retired Bell records only when no unresolved Ask needs their credentials, along with their resolved submissions. Active Bell keys and unresolved operations are retained. Completed Ask history for still-active Bells is deliberately retained for idempotent choice recovery; it is not blindly trimmed.
 
-## Nearby device pairing (iOS 16+, Live Text capable devices)
+## Nearby device pairing (single scan, build 2070 or newer on both devices)
 
-Use two trusted devices on the same relay, topic and APNs environment. Both
-must be eligible for enrollment. No relay or sender configuration changes.
+Use two trusted devices on the same relay, topic and APNs environment.
+The joining device needs Live Text barcode scanning. Enable Local Network
+for Blink on both devices and camera access on the joining device.
 
-1. On the second device, open a terminal without a Bell. Quick Actions →
-   Bell → Join Existing Bell shows a fresh public key and fingerprint.
-2. In the original terminal, check Relay Status is confirmed, then choose
-   Bell → Share Bell. Scan the joining device. Compare the entire fingerprint
-   on both screens before approving. Cancel if it differs.
-3. On the joining device choose Scan encrypted reply. Scan the owner's QR,
-   confirm Join and allow notifications. Wait for Relay confirmed. If camera
-   access was denied, enable it in Settings. Restart both screens if dismissed.
-4. Background both apps. With permission, send one encrypted test using the
-   original sender. Check the actual title and body on both devices. Check
-   Silent and Off independently, then restore Loud. No new sender token needed.
-5. On a disposable test Bell, restart the joined device and close its joined
-   terminal. Confirm only its binding disappears. Do not close the original
-   terminal: closing the owner still retires the Bell for everyone.
+1. On the owner terminal, check Relay Status is confirmed. Choose Bell →
+   Share Bell. Verify a large square QR appears without opening the camera.
+2. On the second device, use a terminal without a Bell. Choose Bell →
+   Join Existing Bell. Scan once, directly from the trusted owner. Keep
+   both devices nearby and foregrounded. No reverse scan is needed.
+3. Check the receiving device reports Relay confirmed, not just that the
+   owner sent the encrypted transfer. Verify notification permissions.
+4. With permission, background both apps and send one encrypted test using
+   the original sender. Check both banners. Change Silent and Off independently.
+5. On a disposable test Bell, restart and close the joined terminal. Check
+   only its binding disappears. Closing the owner retires the Bell for all.
+6. Verify a dismissed or expired (two minutes) code cannot be used. Check
+   retry after camera or local network access is denied and restored.
 
-This is full trust, not a limited invitation. The management key, sender
-token and read secret travel encrypted to the joining device (ephemeral
-X25519, HKDF-SHA256 and ChaChaPoly). The receiver must scan directly from
-the trusted owner; the QR exchange is not an identity service. Management
-rights are not restricted by the server. Do not downgrade a joined device
-to a build unaware of joined records: older clients treat all terminals as
-owners. Never post pairing codes or diagnostics containing credentials.
+The QR is a temporary bearer invitation. Anyone able to scan it and reach
+the listener while active can claim full Bell control. Keep it private.
+Bonjour advertises a hash-derived service name, not the invitation secret.
+The receiver authenticates its ephemeral public key and relay scope using
+HMAC-SHA256. An ephemeral X25519 exchange with the QR secret as HKDF salt
+protects the ChaChaPoly reply. The listener closes on the first valid request.
+Do not downgrade a joined device to a build unaware of joined records:
+older clients treat all terminals as owners.

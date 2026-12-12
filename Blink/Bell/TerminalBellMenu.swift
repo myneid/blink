@@ -32,6 +32,7 @@
 import UIKit
 import Combine
 import VisionKit
+import Network
 import AVFoundation
 import CoreImage
 
@@ -174,7 +175,7 @@ extension TermController {
 
 extension TermController {
   private func startPairing(_ owner: Bell?) {
-    guard #available(iOS 16.0, *), DataScannerViewController.isSupported else {
+    guard #available(iOS 16.0, *), owner != nil || DataScannerViewController.isSupported else {
       showBellAlert(title: "Bell", message: "Pairing requires a device with Live Text scanning on iOS 16 or newer.")
       return
     }
@@ -197,7 +198,11 @@ private final class BellPairingSheet: UIViewController, DataScannerViewControlle
   var owner: Bell?
   var scope = ""
   var join: ((Bell) throws -> Void)?
-  private let pairing = BellPairing()
+  private var pairing: BellPairing?
+  private var listener: NWListener?
+  private var connection: NWConnection?
+  private var timeout: DispatchWorkItem?
+  private var started = false
   private let label = UILabel()
   private let image = UIImageView()
   private let button = UIButton(configuration: .filled())
@@ -208,6 +213,7 @@ private final class BellPairingSheet: UIViewController, DataScannerViewControlle
     super.viewDidLoad()
     title = owner == nil ? "Join Existing Bell" : "Share Bell"
     navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in
+      self?.stop()
       self?.dismiss(animated: true)
     })
     view.backgroundColor = .systemBackground
@@ -216,33 +222,196 @@ private final class BellPairingSheet: UIViewController, DataScannerViewControlle
     image.contentMode = .scaleAspectFit
     image.layer.magnificationFilter = .nearest
     image.layer.minificationFilter = .nearest
-    let stack = UIStackView(arrangedSubviews: [label, image, button])
-    stack.axis = .vertical
-    stack.spacing = 14
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(stack)
+    for item in [label, image, button] as [UIView] {
+      item.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(item)
+    }
+    // Give the QR an explicit square instead of using its tiny intrinsic size.
     let guide = view.safeAreaLayoutGuide
-    NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: guide.topAnchor, constant: 16),
-      stack.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -16),
-      stack.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 18),
-      stack.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -18)
-    ])
+    let fill = image.widthAnchor.constraint(equalTo: guide.widthAnchor, constant: -32)
+    fill.priority = .defaultHigh
     image.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     image.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    image.setContentHuggingPriority(.defaultLow, for: .vertical)
-    button.addAction(UIAction { [weak self] _ in
-      Task { @MainActor in await self?.scan() }
-    }, for: .touchUpInside)
+    label.setContentCompressionResistancePriority(.required, for: .vertical)
+    NSLayoutConstraint.activate([
+      label.topAnchor.constraint(equalTo: guide.topAnchor, constant: 12),
+      label.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
+      label.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
+      image.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
+      image.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 16),
+      image.heightAnchor.constraint(equalTo: image.widthAnchor),
+      image.widthAnchor.constraint(lessThanOrEqualTo: guide.widthAnchor, constant: -32), fill,
+      image.bottomAnchor.constraint(lessThanOrEqualTo: guide.bottomAnchor, constant: -12),
+      button.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
+      button.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 20)
+    ])
+    button.setTitle(owner == nil ? "Scan again" : "New code", for: .normal)
+    button.isHidden = true
+    button.addAction(UIAction { [weak self] _ in self?.begin() }, for: .touchUpInside)
+    NotificationCenter.default.addObserver(self, selector: #selector(backgrounded),
+      name: UIApplication.didEnterBackgroundNotification, object: nil)
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    if !started { started = true; begin() }
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if isBeingDismissed || navigationController?.isBeingDismissed == true { stop() }
+  }
+
+  @objc private func backgrounded() {
+    if pairing != nil { retry("Pairing stopped. Start again with both devices nearby.") }
+  }
+
+  private func begin() {
+    button.isHidden = true
     if owner == nil {
-      label.text = "On your other device, choose Bell → Share Bell and scan this code. Compare: " +
-        ((try? BellPairing.fingerprint(pairing.request)) ?? "")
-      display(pairing.request)
-      button.setTitle("Scan encrypted reply", for: .normal)
+      label.text = "Scan the code on your other device."
+      Task { @MainActor [weak self] in await self?.scan() }
     } else {
-      label.text = "On your own second device, choose Bell → Join Existing Bell. Sharing grants full control of this Bell, including deletion."
-      button.setTitle("Scan joining device", for: .normal)
+      share()
     }
+  }
+
+  private func stop() {
+    timeout?.cancel()
+    timeout = nil
+    connection?.cancel()
+    connection = nil
+    listener?.cancel()
+    listener = nil
+    pairing = nil
+    image.image = nil
+  }
+
+  private func retry(_ message: String) {
+    stop()
+    label.text = message
+    button.isHidden = false
+  }
+
+  private func expire(after seconds: Int) {
+    timeout?.cancel()
+    let task = DispatchWorkItem { [weak self] in
+      self?.retry("Pairing timed out. Allow Local Network access on both devices and try again.")
+    }
+    timeout = task
+    DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds), execute: task)
+  }
+
+  private var parameters: NWParameters {
+    let parameters = NWParameters.tcp
+    parameters.includePeerToPeer = true
+    return parameters
+  }
+
+  private func share() {
+    do {
+      guard let owner = owner, try BellTower.shared.pairingRelay().canShare(owner) else {
+        throw BellPairing.Problem.unavailable
+      }
+      let invitation = BellPairing()
+      pairing = invitation
+      let server = try NWListener(using: parameters)
+      listener = server
+      server.service = NWListener.Service(name: invitation.serviceName, type: BellPairing.serviceType)
+      label.text = "Preparing nearby pairing…"
+      server.stateUpdateHandler = { [weak self, weak server] state in
+        guard let self = self, let server = server, self.listener === server else { return }
+        switch state {
+        case .ready:
+          self.label.text = "Scan with Join Existing Bell on your trusted device. This grants full Bell control. Code expires in 2 minutes."
+          self.display(invitation.code)
+          self.expire(after: 120)
+        case .failed: self.retry("Cannot share. Check Local Network access for Blink.")
+        default: break
+        }
+      }
+      server.newConnectionHandler = { [weak self, weak server] peer in
+        guard let self = self, let server = server, self.listener === server,
+              self.connection == nil else { peer.cancel(); return }
+        self.connection = peer
+        peer.start(queue: .main)
+        self.receive(64, from: peer) { [weak self, weak peer] request in
+          guard let self = self, let peer = peer else { return }
+          do {
+            guard try BellTower.shared.pairingRelay().canShare(owner) else { throw BellPairing.Problem.unavailable }
+            let reply = try invitation.seal(owner, request: request, scope: self.scope)
+            self.listener?.cancel()
+            self.listener = nil
+            self.image.image = nil
+            self.label.text = "Sending encrypted Bell…"
+            let frame = Data([UInt8(reply.count >> 8), UInt8(truncatingIfNeeded: reply.count)]) + reply
+            peer.send(content: frame, completion: .contentProcessed { [weak self, weak peer] error in
+              guard let self = self, let peer = peer, self.connection === peer else { return }
+              if error != nil { self.retry("Transfer interrupted."); return }
+              self.stop()
+              self.label.text = "Bell sent. Check Relay Status on the joining device."
+            })
+          } catch { self.retry(BellPairing.Problem.invalid.localizedDescription) }
+        }
+      }
+      server.start(queue: .main)
+      expire(after: 30)
+    } catch { retry(error.localizedDescription) }
+  }
+
+  private func receive(_ size: Int, from peer: NWConnection, then handle: @escaping @MainActor (Data) -> Void) {
+    peer.receive(minimumIncompleteLength: size, maximumLength: size) { [weak self, weak peer] data, _, _, error in
+      guard let self = self, let peer = peer, self.connection === peer else { return }
+      guard error == nil, let data = data, data.count == size else {
+        self.retry("Pairing interrupted. Check that both devices use the same relay and try again.")
+        return
+      }
+      Task { @MainActor [weak self, weak peer] in
+        guard let self = self, let peer = peer, self.connection === peer else { return }
+        handle(data)
+      }
+    }
+  }
+
+  private func connect(_ value: String) {
+    do {
+      let receiver = try BellPairing(scanning: value)
+      pairing = receiver
+      let endpoint = NWEndpoint.service(name: receiver.serviceName, type: BellPairing.serviceType,
+                                        domain: "local.", interface: nil)
+      let peer = NWConnection(to: endpoint, using: parameters)
+      connection = peer
+      label.text = "Connecting to the sharing device…"
+      expire(after: 30)
+      peer.start(queue: .main)
+      peer.send(content: receiver.request(scope: scope), completion: .contentProcessed { [weak self, weak peer] error in
+        guard let self = self, let peer = peer, self.connection === peer else { return }
+        if error != nil { self.retry("Cannot reach the sharing device."); return }
+        self.receive(2, from: peer) { [weak self, weak peer] header in
+          guard let self = self, let peer = peer else { return }
+          let length = header.reduce(0) { $0 * 256 + Int($1) }
+          guard (61...2048).contains(length) else { self.retry("Invalid pairing reply."); return }
+          self.receive(length, from: peer) { [weak self] data in
+            guard let self = self else { return }
+            self.stop()
+            do {
+              let incoming = try receiver.open(data, scope: self.scope)
+              guard let join = self.join else { throw BellError.missingPayload }
+              try join(incoming)
+              self.observation = BellTower.shared.operationStatus(for: incoming.id).sink { [weak self] status in
+                self?.label.text = status.description
+              }
+              Task { @MainActor [weak self] in
+                if (try? await BellTower.shared.requestNotificationPermission()) != true {
+                  self?.observation = nil
+                  self?.label.text = "Enable Blink notifications in Settings, then check Bell → Relay Status."
+                }
+              }
+            } catch { self.retry(error.localizedDescription) }
+          }
+        }
+      })
+    } catch { retry(BellPairing.Problem.invalid.localizedDescription) }
   }
 
   private func display(_ value: String) {
@@ -252,7 +421,11 @@ private final class BellPairingSheet: UIViewController, DataScannerViewControlle
     guard let qr = filter.outputImage else { return }
     let bounds = qr.extent.insetBy(dx: -4, dy: -4)
     let padded = qr.composited(over: CIImage(color: .white).cropped(to: bounds))
-    guard let cg = CIContext().createCGImage(padded, from: bounds) else { return }
+    let rendered = padded.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+    guard let cg = CIContext().createCGImage(rendered, from: rendered.extent) else {
+      retry("Could not draw the pairing code.")
+      return
+    }
     image.image = UIImage(cgImage: cg)
   }
 
@@ -263,6 +436,7 @@ private final class BellPairingSheet: UIViewController, DataScannerViewControlle
           view.window != nil else {
       label.text = "Camera unavailable. Check Blink’s camera permission in Settings."
       scanning = false
+      button.isHidden = false
       return
     }
     let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])])
@@ -273,11 +447,12 @@ private final class BellPairingSheet: UIViewController, DataScannerViewControlle
       scanner?.stopScanning()
       scanner?.dismiss(animated: true)
       self?.scanning = false
+      self?.button.isHidden = false
     })
     present(nav, animated: true) { [weak self, weak scanner] in
       do { try scanner?.startScanning() } catch {
         scanner?.dismiss(animated: true)
-        self?.label.text = "Camera failed to start. Try again."
+        self?.retry("Camera failed to start. Try again.")
         self?.scanning = false
       }
     }
@@ -290,49 +465,9 @@ private final class BellPairingSheet: UIViewController, DataScannerViewControlle
       guard let value = barcode.payloadStringValue else { continue }
       scanning = false
       dataScanner.stopScanning()
-      dataScanner.dismiss(animated: true) { [weak self] in self?.confirm(value) }
+      dataScanner.dismiss(animated: true) { [weak self] in self?.connect(value) }
       return
     }
   }
 
-  private func confirm(_ value: String) {
-    do {
-      let prompt: String
-      let incoming: Bell?
-      if owner != nil {
-        incoming = nil
-        prompt = "Only share if this matches your joining device: " + (try BellPairing.fingerprint(value)) +
-          ". This gives it full Bell control."
-      } else {
-        incoming = try pairing.open(value, scope: scope)
-        prompt = "Join this Bell from your trusted device and enable loud notifications?"
-      }
-      let alert = UIAlertController(title: title, message: prompt, preferredStyle: .alert)
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-      alert.addAction(UIAlertAction(title: owner == nil ? "Join" : "Matches — Share", style: .default) { [weak self] _ in
-        guard let self = self else { return }
-        do {
-          if let incoming = incoming, let join = self.join {
-            try join(incoming)
-            self.image.image = nil
-            self.observation = BellTower.shared.operationStatus(for: incoming.id).sink { [weak self] status in
-              self?.label.text = status.description
-            }
-            Task { @MainActor [weak self] in
-              if (try? await BellTower.shared.requestNotificationPermission()) != true {
-                self?.observation = nil
-                self?.label.text = "Enable Blink notifications in Settings, then check Bell → Relay Status."
-              }
-            }
-          } else if let owner = self.owner {
-            guard try BellTower.shared.pairingRelay().canShare(owner) else { throw BellPairing.Problem.unavailable }
-            self.display(try BellPairing.seal(owner, request: value, scope: self.scope))
-            self.label.text = "On the joining device tap Scan encrypted reply, then scan this code."
-          }
-          self.button.isHidden = true
-        } catch { self.label.text = error.localizedDescription }
-      })
-      present(alert, animated: true)
-    } catch { label.text = BellPairing.Problem.invalid.localizedDescription }
-  }
 }
