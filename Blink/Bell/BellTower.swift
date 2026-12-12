@@ -167,6 +167,10 @@ import UserNotifications
 
   func localBinding(for bellID: Bell.ID) throws -> Bell.LocalBinding? { try bindingStore.binding(for: bellID) }
 
+  func connectHost(for bellID: Bell.ID) throws -> String? { try bindingStore.connectHost(for: bellID) }
+
+  func setConnectHost(_ host: String?, for bellID: Bell.ID) throws { try bindingStore.setConnectHost(host, for: bellID) }
+
   func unbind(_ bellID: Bell.ID, bellKey: String) throws {
     try relay.unbind(bellID, bellKey: bellKey)
     try bindingStore.remove(bellID)
@@ -180,6 +184,7 @@ import UserNotifications
     try bindingStore.remove(bellID)
 
     try bindingStore.removeState(for: bellID)
+    try bindingStore.setConnectHost(nil, for: bellID)
   }
 
   // MARK: Local work association
