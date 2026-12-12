@@ -232,3 +232,32 @@ BELL_APNS_ENVIRONMENT =
 Relay owns queue retries; Tower forwards foreground/inactive and APNs endpoint events. Tower refresh retries concern received state only. Queue mutations do not fetch `/state`. Activation/background hints still reconcile received state; this does not promise background execution. Ask wire/authentication and notification presentation/receipt rules are unchanged.
 
 Cleanup removes acknowledged retired Bell records only when no unresolved Ask needs their credentials, along with their resolved submissions. Active Bell keys and unresolved operations are retained. Completed Ask history for still-active Bells is deliberately retained for idempotent choice recovery; it is not blindly trimmed.
+
+## Nearby device pairing (single scan, build 2070 or newer on both devices)
+
+Use two trusted devices on the same relay, topic and APNs environment.
+The joining device needs Live Text barcode scanning. Enable Local Network
+for Blink on both devices and camera access on the joining device.
+
+1. On the owner terminal, check Relay Status is confirmed. Choose Bell →
+   Share Bell. Verify a large square QR appears without opening the camera.
+2. On the second device, use a terminal without a Bell. Choose Bell →
+   Join Existing Bell. Scan once, directly from the trusted owner. Keep
+   both devices nearby and foregrounded. No reverse scan is needed.
+3. Check the receiving device reports Relay confirmed, not just that the
+   owner sent the encrypted transfer. Verify notification permissions.
+4. With permission, background both apps and send one encrypted test using
+   the original sender. Check both banners. Change Silent and Off independently.
+5. On a disposable test Bell, restart and close the joined terminal. Check
+   only its binding disappears. Closing the owner retires the Bell for all.
+6. Verify a dismissed or expired (two minutes) code cannot be used. Check
+   retry after camera or local network access is denied and restored.
+
+The QR is a temporary bearer invitation. Anyone able to scan it and reach
+the listener while active can claim full Bell control. Keep it private.
+Bonjour advertises a hash-derived service name, not the invitation secret.
+The receiver authenticates its ephemeral public key and relay scope using
+HMAC-SHA256. An ephemeral X25519 exchange with the QR secret as HKDF salt
+protects the ChaChaPoly reply. The listener closes on the first valid request.
+Do not downgrade a joined device to a build unaware of joined records:
+older clients treat all terminals as owners.

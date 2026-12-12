@@ -61,6 +61,8 @@ extension MockBellRelay: BellRelayOperations {
   struct Record: Codable {
     let bell: Bell
     let ownerID: UUID?
+    // Missing in older journals. Only the creating device may retire the Bell.
+    var joined: Bool? = nil
     var revision = 0
     var ready = false
     var provisioned = false
@@ -128,14 +130,39 @@ extension MockBellRelay: BellRelayOperations {
     self.configuration = configuration
     self.proofProvider = proofProvider
     self.session = session ?? URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
-    self.journalURL = try journalURL ?? FileManager.default.url(for: .applicationSupportDirectory,
+    let legacy = try journalURL ?? FileManager.default.url(for: .applicationSupportDirectory,
       in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("Bell/RelayOperations.json")
-    do { journal = try JSONDecoder().decode(Journal.self, from: Data(contentsOf: self.journalURL)) }
-    catch CocoaError.fileReadNoSuchFile { journal = Journal(endpointKey: try Self.random(32).base64EncodedString()) }
-    if let origin = journal.relayOrigin, let configuration = configuration,
-       origin != configuration.baseURL.absoluteString { throw Failure.configuration }
-    if journal.relayOrigin == nil { journal.relayOrigin = configuration?.baseURL.absoluteString }
-    // Corrupt/unreadable journals must never reset credentials or duplicate Bells.
+    guard let config = configuration, config.isValid else { throw Failure.configuration }
+    let origin = config.baseURL.absoluteString
+    let scoped = Self.scopedURL(legacy, origin: origin)
+    // Never migrate or relabel credentials. A pre-upgrade journal stays in
+    // place for its original relay; new relays have independent identities.
+    if let data = try Self.readJournal(scoped) {
+      let saved = try JSONDecoder().decode(Journal.self, from: data)
+      guard saved.relayOrigin == origin else { throw Failure.configuration }
+      self.journalURL = scoped
+      journal = saved
+    } else if let data = try Self.readJournal(legacy),
+              try JSONDecoder().decode(OriginHeader.self, from: data).relayOrigin == origin {
+      self.journalURL = legacy
+      journal = try JSONDecoder().decode(Journal.self, from: data)
+    } else {
+      self.journalURL = scoped
+      journal = Journal(relayOrigin: origin, endpointKey: try Self.random(32).base64EncodedString())
+    }
+  }
+
+  private struct OriginHeader: Decodable { let relayOrigin: String }
+
+  static func scopedURL(_ legacy: URL, origin: String) -> URL {
+    let digest = hex(Data(SHA256.hash(data: Data(origin.utf8))))
+    return legacy.deletingPathExtension().appendingPathExtension(digest).appendingPathExtension("json")
+  }
+
+  private static func readJournal(_ url: URL) throws -> Data? {
+    // Permission failures and corruption must not silently reset credentials.
+    do { return try Data(contentsOf: url) }
+    catch CocoaError.fileReadNoSuchFile { return nil }
   }
 
   private func status(_ record: Record) -> BellOperationStatus {
@@ -201,6 +228,29 @@ extension MockBellRelay: BellRelayOperations {
     update(&value.records[index]); value.records[index].revision += 1; value.records[index].pending = true; value.records[index].operationError = nil
     try save(value)
     kick()
+  }
+
+  func pairingScope() throws -> String {
+    guard let config = configuration, config.isValid else { throw Failure.configuration }
+    return [config.baseURL.absoluteString, config.topic, config.environment].joined(separator: "|")
+  }
+
+  func acceptPairing(_ bell: Bell, ownerID: UUID) throws {
+    _ = try pairingScope()
+    try BellPairing.validate(bell)
+    if let existing = journal.records.first(where: { $0.bell.id == bell.id || $0.ownerID == ownerID }) {
+      guard existing.joined == true, existing.ownerID == ownerID, existing.bell == bell,
+            !existing.retired, !existing.expired else { throw BellPairing.Problem.duplicate }
+      return
+    }
+    var value = journal
+    value.records.append(Record(bell: bell, ownerID: ownerID, joined: true, provisioned: true))
+    try save(value)
+  }
+
+  func canShare(_ bell: Bell) -> Bool {
+    journal.records.contains { $0.bell == bell && $0.joined != true && $0.provisioned &&
+      !$0.retired && !$0.expired && !$0.pending }
   }
 
   func createBell(name: String, ownerID: UUID?) throws -> Bell {
@@ -377,10 +427,10 @@ extension MockBellRelay: BellRelayOperations {
 
   private func execute(_ record: Record, apnsToken: Data?) async throws {
     let bell = record.bell; let id = Self.wireID(bell.id)
-    if record.retired {
+    if record.retired && record.joined != true {
       _ = try await request("DELETE", "/bells/\(id)", bell: bell, acceptMissing: true); return
     }
-    if !record.provisioned {
+    if !record.provisioned && record.joined != true {
       guard let tokenBytes = BellWireEnvelope.bytes(String(bell.token.dropFirst(5))),
             let seed = Data(base64Encoded: bell.bellKey) else { throw Failure.localCredentials }
       let verifier = try Curve25519.Signing.PrivateKey(rawRepresentation: seed).publicKey.rawRepresentation.base64EncodedString()
@@ -444,4 +494,82 @@ extension MockBellRelay: BellRelayOperations {
   func bind(_ id: UUID, bellKey: String, apnsToken: Data?, level: Bell.ReceiveLevel) throws -> Bell.RelayBindingResponse { throw error }
   func unbind(_ id: UUID, bellKey: String) throws { throw error }
   func deleteBell(_ id: UUID, bellKey: String) throws { throw error }
+}
+
+// MARK: Nearby device pairing
+// A fresh QR secret authenticates the nearby handshake. It is never advertised
+// via Bonjour or transmitted over TCP. Both peers contribute ephemeral keys.
+struct BellPairing {
+  enum Problem: LocalizedError {
+    case invalid, duplicate, unavailable
+    var errorDescription: String? {
+      switch self {
+      case .invalid: return "Invalid or mismatched pairing code. Start again on both devices."
+      case .duplicate: return "This Bell or terminal is already linked on this device."
+      case .unavailable: return "Share from the original terminal after Relay Status confirms registration."
+      }
+    }
+  }
+
+  private let key = Curve25519.KeyAgreement.PrivateKey()
+  private let secret: Data
+  private static let prefix = "blink-pair:2:"
+  static let serviceType = "_blinkbell._tcp"
+
+  init() {
+    secret = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+  }
+
+  init(scanning code: String) throws {
+    guard code.hasPrefix(Self.prefix), code.utf8.count == Self.prefix.count + 44,
+          let bytes = Data(base64Encoded: String(code.dropFirst(Self.prefix.count))),
+          bytes.count == 32 else { throw Problem.invalid }
+    secret = bytes
+  }
+
+  var code: String { Self.prefix + secret.base64EncodedString() }
+  var serviceName: String {
+    "Bell-" + SHA256.hash(data: secret).prefix(16).map { String(format: "%02x", $0) }.joined()
+  }
+
+  static func validate(_ bell: Bell) throws {
+    guard bell.token.hasPrefix("bell_"), let bytes = BellWireEnvelope.bytes(String(bell.token.dropFirst(5))),
+          bytes.count == 17, bytes.first == 2, bell.name.utf8.count <= 128,
+          Data(base64Encoded: bell.bellKey)?.count == 32,
+          Data(base64Encoded: bell.contentSecret ?? "")?.count == 32 else { throw Problem.invalid }
+  }
+
+  private func challenge(_ publicKey: Data, scope: String) -> Data {
+    Data("blink-join-v2:".utf8) + publicKey + Data(scope.utf8)
+  }
+
+  func request(scope: String) -> Data {
+    let pub = key.publicKey.rawRepresentation
+    let tag = HMAC<SHA256>.authenticationCode(for: challenge(pub, scope: scope), using: SymmetricKey(data: secret))
+    return pub + Data(tag)
+  }
+
+  private func shared(_ peer: Data, scope: String) throws -> SymmetricKey {
+    let publicKey = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: peer)
+    return try key.sharedSecretFromKeyAgreement(with: publicKey).hkdfDerivedSymmetricKey(
+      using: SHA256.self, salt: secret, sharedInfo: Data(("blink-share-v2:" + scope).utf8), outputByteCount: 32)
+  }
+
+  func seal(_ bell: Bell, request: Data, scope: String) throws -> Data {
+    let pub = request.prefix(32)
+    guard request.count == 64, HMAC<SHA256>.isValidAuthenticationCode(request.suffix(32),
+      authenticating: challenge(pub, scope: scope), using: SymmetricKey(data: secret)) else { throw Problem.invalid }
+    try Self.validate(bell)
+    let box = try ChaChaPoly.seal(JSONEncoder().encode(bell), using: shared(pub, scope: scope))
+    return key.publicKey.rawRepresentation + box.combined
+  }
+
+  func open(_ response: Data, scope: String) throws -> Bell {
+    guard response.count > 60, response.count <= 2048 else { throw Problem.invalid }
+    let box = try ChaChaPoly.SealedBox(combined: response.dropFirst(32))
+    let plain = try ChaChaPoly.open(box, using: shared(response.prefix(32), scope: scope))
+    let bell = try JSONDecoder().decode(Bell.self, from: plain)
+    try Self.validate(bell)
+    return bell
+  }
 }
