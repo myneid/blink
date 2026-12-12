@@ -99,6 +99,7 @@ extension TermController {
       }, at: 1)
     }
     if let bell = bell {
+      elements.insert(bellConnectMenu(bell), at: elements.firstIndex { $0 === receive }.map { $0 + 1 } ?? elements.count)
       elements.append(UIAction(title: "Relay Status", image: UIImage(systemName: "network")) { [weak self] _ in
         self?.showBellToken(bell.senderValue, alertsAvailable: true)
       })
@@ -110,6 +111,27 @@ extension TermController {
                                attributes: .disabled) { _ in })
     }
     return elements
+  }
+
+  // Tapping a ring opens an SSH session: to the Blink host chosen here, or to
+  // the host the ring names (the sender's hostname), then its tmux pane.
+  private func bellConnectMenu(_ bell: Bell) -> UIMenu {
+    let chosen = (try? BellTower.shared.connectHost(for: bell.id)) ?? nil
+    var hosts = BellReconnect.connectableHosts((BKHosts.all() ?? []).compactMap { ($0 as? BKHosts)?.host })
+    if let chosen = chosen, !hosts.contains(chosen) { hosts.insert(chosen, at: 0) }
+    let set: (String?) -> Void = { [weak self] host in
+      do { try BellTower.shared.setConnectHost(host, for: bell.id) }
+      catch { self?.showBellError(error) }
+    }
+    var choices: [UIMenuElement] = [
+      UIAction(title: "Host Named in Ring", state: chosen == nil ? .on : .off) { _ in set(nil) }
+    ]
+    choices += hosts.map { host in UIAction(title: host, state: host == chosen ? .on : .off) { _ in set(host) } }
+    if hosts.isEmpty {
+      choices.append(UIAction(title: "Add hosts in Settings ▸ Hosts", attributes: .disabled) { _ in })
+    }
+    return UIMenu(title: chosen.map { "Connect To: \($0)" } ?? "Connect To",
+                  image: UIImage(systemName: "arrow.up.right.square"), options: .singleSelection, children: choices)
   }
 
   private func showBellToken(_ token: String, alertsAvailable: Bool) {

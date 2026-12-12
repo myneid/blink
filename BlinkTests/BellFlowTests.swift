@@ -431,4 +431,18 @@ final class BellReconnectTests: XCTestCase {
     XCTAssertEqual(BellReconnect(meta: ["host": "build-01", "tmux": "my session:1"]), BellReconnect(host: "build-01", tmux: nil))
     XCTAssertEqual(BellReconnect(meta: ["host": "build-01", "tmux": "-t evil"])?.tmux, nil)
   }
+
+  func testChosenHostWinsAndKeepsTheRingsPane() {
+    let ring = BellReconnect(host: "tanguys-Mac-Studio", tmux: "work:1.0")
+    XCTAssertEqual(BellReconnect.resolve(chosenHost: "studio", fromRing: ring), BellReconnect(host: "studio", tmux: "work:1.0"))
+    XCTAssertEqual(BellReconnect.resolve(chosenHost: "studio", fromRing: nil), BellReconnect(host: "studio", tmux: nil))
+    XCTAssertEqual(BellReconnect.resolve(chosenHost: nil, fromRing: ring), ring)
+    XCTAssertEqual(BellReconnect.resolve(chosenHost: "bad host; rm", fromRing: ring), ring)
+    XCTAssertNil(BellReconnect.resolve(chosenHost: nil, fromRing: nil))
+  }
+
+  func testConnectableHostsFiltersAndSorts() {
+    XCTAssertEqual(BellReconnect.connectableHosts(["zeta", "Alpha", "bad host", "-x", "zeta", "me@box"]),
+                   ["Alpha", "me@box", "zeta"])
+  }
 }

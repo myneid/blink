@@ -85,6 +85,29 @@ struct BellBindingStore {
     catch CocoaError.fileNoSuchFile { }
   }
 
+  /// The Blink host a tapped ring connects to, chosen in the Bell menu.
+  /// Kept apart from the binding, so changing Receive levels keeps it.
+  func connectHost(for bellID: Bell.ID) throws -> String? {
+    let url = try directory().appendingPathComponent(bellID.uuidString + ".host")
+    do {
+      let host = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+      return host.isEmpty ? nil : host
+    } catch CocoaError.fileReadNoSuchFile { return nil }
+  }
+
+  func setConnectHost(_ host: String?, for bellID: Bell.ID) throws {
+    let folder = try directory()
+    let url = folder.appendingPathComponent(bellID.uuidString + ".host")
+    guard let host = host, !host.isEmpty else {
+      do { try FileManager.default.removeItem(at: url) }
+      catch CocoaError.fileNoSuchFile { }
+      return
+    }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
+      attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+    try Data(host.utf8).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  }
+
   func saveState(_ state: Bell.ReceivedState, for bellID: Bell.ID) throws {
     let folder = try directory()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,

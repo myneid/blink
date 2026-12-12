@@ -67,10 +67,14 @@ extension AppDelegate {
   }
 
   static func bellReconnect(_ userInfo: [AnyHashable: Any]) -> BellReconnect? {
+    let store = BellBindingStore()
     guard let bellID = BellWireEnvelope.bellID(userInfo),
-          (userInfo["bell"] as? [String: Any])?["enc"] as? Bool == true,
-          let binding = try? BellBindingStore().binding(for: bellID),
-          binding.contentSecret != nil else { return nil }
-    return BellMockPush.decode(userInfo, contentSecret: binding.contentSecret)?.reconnect
+          let binding = try? store.binding(for: bellID) else { return nil }
+    // Only an encrypted ring is authenticated, so only it may name a host or pane.
+    var fromRing: BellReconnect?
+    if (userInfo["bell"] as? [String: Any])?["enc"] as? Bool == true, binding.contentSecret != nil {
+      fromRing = BellMockPush.decode(userInfo, contentSecret: binding.contentSecret)?.reconnect
+    }
+    return BellReconnect.resolve(chosenHost: (try? store.connectHost(for: bellID)) ?? nil, fromRing: fromRing)
   }
 }
