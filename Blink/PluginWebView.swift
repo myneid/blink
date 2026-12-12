@@ -90,6 +90,12 @@ struct PluginWebView: UIViewControllerRepresentable {
     weak var webView: WKWebView?
     @MainActor var database: PluginDatabase?
 
+    var spotifyAllowed: Bool {
+      guard package.manifest.id == "org.blink.spotify", package.manifest.permissions.contains("spotify"),
+            let bundled = Bundle.main.resourceURL?.appendingPathComponent("Plugins/org.blink.spotify") else { return false }
+      return package.root == bundled.resolvingSymlinksInPath().standardizedFileURL
+    }
+
     init(package: PluginPackage, launch: [String: Any]? = nil) {
       self.package = package
       self.launch = launch
@@ -101,6 +107,13 @@ struct PluginWebView: UIViewControllerRepresentable {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+      if spotifyAllowed, action.sourceFrame.isMainFrame, isOwnOrigin(action.sourceFrame.request.url),
+         action.navigationType == .linkActivated, let url = action.request.url,
+         url.scheme == "https", url.host == "open.spotify.com", url.user == nil, url.password == nil, url.port == nil {
+        UIApplication.shared.open(url)
+        decisionHandler(.cancel)
+        return
+      }
       decisionHandler(action.targetFrame?.isMainFrame == true && isOwnOrigin(action.request.url) ? .allow : .cancel)
     }
 
@@ -112,12 +125,23 @@ struct PluginWebView: UIViewControllerRepresentable {
         return
       }
 
+      if method.hasPrefix("spotify.") {
+        guard spotifyAllowed else { replyHandler(nil, "Spotify requires the bundled app"); return }
+        var presenter = webView?.window?.rootViewController
+        while let next = presenter?.presentedViewController { presenter = next }
+        Task { @MainActor in
+          do { replyHandler(try await SpotifyService.shared.call(method, request, presentingFrom: presenter), nil) }
+          catch { replyHandler(nil, error.localizedDescription) }
+        }
+        return
+      }
+
       let manifest = package.manifest
       let hasStorage = manifest.permissions.contains("storage")
       let hasDatabase = manifest.permissions.contains("database")
       if method == "host.info" {
         var info: [String: Any] = ["apiVersion": 1, "host": "blink", "platform": "ios", "pluginID": manifest.id,
-                                   "capabilities": ["host.info"] + (hasDatabase ? ["database"] : []) + (hasStorage ? ["storage.get", "storage.set"] : [])]
+                                   "capabilities": ["host.info"] + (spotifyAllowed ? ["spotify"] : []) + (hasDatabase ? ["database"] : []) + (hasStorage ? ["storage.get", "storage.set"] : [])]
         if let launch { info["launch"] = launch }
         replyHandler(info, nil)
         return
@@ -163,6 +187,11 @@ struct PluginWebView: UIViewControllerRepresentable {
     Object.defineProperty(window, 'blink', {value: Object.freeze({
       apiVersion: 1,
       host: Object.freeze({info: () => call('host.info')}),
+      spotify: Object.freeze({
+        status: () => call('spotify.status'), login: clientID => call('spotify.login', {clientID}), logout: () => call('spotify.logout'),
+        request: (verb, path, query, body) => call('spotify.request', {verb, path, query, ...(body === undefined ? {} : {body})}),
+        artwork: url => call('spotify.artwork', {url})
+      }),
       database: Object.freeze({connect: () => call('database.connect'),
         connections: () => call('database.connections'), sshHosts: () => call('database.sshHosts'),
         edit: id => call('database.edit', id ? {id} : {}), importURL: () => call('database.importURL'),
