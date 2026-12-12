@@ -61,6 +61,8 @@ extension MockBellRelay: BellRelayOperations {
   struct Record: Codable {
     let bell: Bell
     let ownerID: UUID?
+    // Missing in older journals. Only the creating device may retire the Bell.
+    var joined: Bool? = nil
     var revision = 0
     var ready = false
     var provisioned = false
@@ -201,6 +203,29 @@ extension MockBellRelay: BellRelayOperations {
     update(&value.records[index]); value.records[index].revision += 1; value.records[index].pending = true; value.records[index].operationError = nil
     try save(value)
     kick()
+  }
+
+  func pairingScope() throws -> String {
+    guard let config = configuration, config.isValid else { throw Failure.configuration }
+    return [config.baseURL.absoluteString, config.topic, config.environment].joined(separator: "|")
+  }
+
+  func acceptPairing(_ bell: Bell, ownerID: UUID) throws {
+    _ = try pairingScope()
+    try BellPairing.validate(bell)
+    if let existing = journal.records.first(where: { $0.bell.id == bell.id || $0.ownerID == ownerID }) {
+      guard existing.joined == true, existing.ownerID == ownerID, existing.bell == bell,
+            !existing.retired, !existing.expired else { throw BellPairing.Problem.duplicate }
+      return
+    }
+    var value = journal
+    value.records.append(Record(bell: bell, ownerID: ownerID, joined: true, provisioned: true))
+    try save(value)
+  }
+
+  func canShare(_ bell: Bell) -> Bool {
+    journal.records.contains { $0.bell == bell && $0.joined != true && $0.provisioned &&
+      !$0.retired && !$0.expired && !$0.pending }
   }
 
   func createBell(name: String, ownerID: UUID?) throws -> Bell {
@@ -377,10 +402,10 @@ extension MockBellRelay: BellRelayOperations {
 
   private func execute(_ record: Record, apnsToken: Data?) async throws {
     let bell = record.bell; let id = Self.wireID(bell.id)
-    if record.retired {
+    if record.retired && record.joined != true {
       _ = try await request("DELETE", "/bells/\(id)", bell: bell, acceptMissing: true); return
     }
-    if !record.provisioned {
+    if !record.provisioned && record.joined != true {
       guard let tokenBytes = BellWireEnvelope.bytes(String(bell.token.dropFirst(5))),
             let seed = Data(base64Encoded: bell.bellKey) else { throw Failure.localCredentials }
       let verifier = try Curve25519.Signing.PrivateKey(rawRepresentation: seed).publicKey.rawRepresentation.base64EncodedString()
@@ -444,4 +469,69 @@ extension MockBellRelay: BellRelayOperations {
   func bind(_ id: UUID, bellKey: String, apnsToken: Data?, level: Bell.ReceiveLevel) throws -> Bell.RelayBindingResponse { throw error }
   func unbind(_ id: UUID, bellKey: String) throws { throw error }
   func deleteBell(_ id: UUID, bellKey: String) throws { throw error }
+}
+
+// MARK: Nearby device pairing
+// Only public keys and authenticated ciphertext cross the camera. Each new
+// receiver screen owns a fresh in-memory private key, never written to disk.
+struct BellPairing {
+  enum Problem: LocalizedError {
+    case invalid, duplicate, unavailable
+    var errorDescription: String? {
+      switch self {
+      case .invalid: return "Invalid or mismatched pairing code. Start again on both devices."
+      case .duplicate: return "This Bell or terminal is already linked on this device."
+      case .unavailable: return "Share from the original terminal after Relay Status confirms registration."
+      }
+    }
+  }
+
+  private let key = Curve25519.KeyAgreement.PrivateKey()
+  private static let requestPrefix = "blink-join:1:"
+  private static let responsePrefix = "blink-share:1:"
+  var request: String { Self.requestPrefix + key.publicKey.rawRepresentation.base64EncodedString() }
+
+  static func fingerprint(_ request: String) throws -> String {
+    _ = try recipient(request)
+    return SHA256.hash(data: Data(request.utf8)).prefix(6).map { String(format: "%02X", $0) }.joined()
+  }
+
+  private static func recipient(_ request: String) throws -> Curve25519.KeyAgreement.PublicKey {
+    guard request.hasPrefix(requestPrefix), request.utf8.count == requestPrefix.count + 44,
+          let data = Data(base64Encoded: String(request.dropFirst(requestPrefix.count))),
+          data.count == 32 else { throw Problem.invalid }
+    return try Curve25519.KeyAgreement.PublicKey(rawRepresentation: data)
+  }
+
+  static func validate(_ bell: Bell) throws {
+    guard bell.token.hasPrefix("bell_"), let bytes = BellWireEnvelope.bytes(String(bell.token.dropFirst(5))),
+          bytes.count == 17, bytes.first == 2, bell.name.utf8.count <= 128,
+          Data(base64Encoded: bell.bellKey)?.count == 32,
+          Data(base64Encoded: bell.contentSecret ?? "")?.count == 32 else { throw Problem.invalid }
+  }
+
+  private func shared(_ peer: Curve25519.KeyAgreement.PublicKey, scope: String) throws -> SymmetricKey {
+    try key.sharedSecretFromKeyAgreement(with: peer).hkdfDerivedSymmetricKey(
+      using: SHA256.self, salt: Data("blink-pairing-v1".utf8), sharedInfo: Data(scope.utf8), outputByteCount: 32)
+  }
+
+  static func seal(_ bell: Bell, request: String, scope: String) throws -> String {
+    try validate(bell)
+    let sender = BellPairing()
+    let secret = try sender.shared(recipient(request), scope: scope)
+    let box = try ChaChaPoly.seal(JSONEncoder().encode(bell), using: secret)
+    return responsePrefix + (sender.key.publicKey.rawRepresentation + box.combined).base64EncodedString()
+  }
+
+  func open(_ response: String, scope: String) throws -> Bell {
+    guard response.hasPrefix(Self.responsePrefix), response.utf8.count <= 1600,
+          let data = Data(base64Encoded: String(response.dropFirst(Self.responsePrefix.count))),
+          data.count > 60 else { throw Problem.invalid }
+    let peer = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: data.prefix(32))
+    let box = try ChaChaPoly.SealedBox(combined: data.dropFirst(32))
+    let plain = try ChaChaPoly.open(box, using: shared(peer, scope: scope))
+    let bell = try JSONDecoder().decode(Bell.self, from: plain)
+    try Self.validate(bell)
+    return bell
+  }
 }

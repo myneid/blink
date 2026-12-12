@@ -201,6 +201,33 @@ func hexData(_ hex: String) -> Data {
     require(!scheduled.hasPendingOperations, "activation drains queue without Tower refresh")
     scheduled.setActive(false)
     require(!FixtureProtocol.paths.contains("POST /state"), "scheduler does not require state refresh")
-    print("\(checks) live transport/configuration/recovery/Ask checks passed")
+    let pairing = BellPairing()
+    let scope = try relay.pairingScope()
+    let encrypted = try BellPairing.seal(bell, request: pairing.request, scope: scope)
+    require(!encrypted.contains(bell.bellKey), "no plaintext management credential")
+    let incoming = try pairing.open(encrypted, scope: scope)
+    require(incoming == bell, "paired Bell preserves sender and encryption")
+    require((try? BellPairing().open(encrypted, scope: scope)) == nil, "wrong receiver")
+    require((try? pairing.open(encrypted, scope: scope + "x")) == nil, "wrong environment")
+    require((try? pairing.open(String(encrypted.dropLast(4)), scope: scope)) == nil, "truncated reply")
+    require((try? BellPairing.fingerprint("unrelated")) == nil, "reject unrelated QR")
+    let phoneURL = directory.appendingPathComponent("paired.json")
+    let phone = try LiveBellRelay(configuration: config, proofProvider: proofProvider, journalURL: phoneURL, session: session)
+    FixtureProtocol.paths = []
+    try phone.acceptPairing(incoming, ownerID: UUID())
+    do { try phone.acceptPairing(incoming, ownerID: UUID()); preconditionFailure("duplicate pairing") }
+    catch BellPairing.Problem.duplicate {}
+    _ = try phone.bind(bell.id, bellKey: bell.bellKey, apnsToken: Data([7]), level: .loud)
+    try await phone.synchronize(apnsToken: Data([7]))
+    require(!phone.canShare(bell), "joined terminal cannot reshare")
+    require(!FixtureProtocol.paths.contains("POST /bells"), "joining never creates a second Bell")
+    require(FixtureProtocol.paths.contains("PUT /bells/" + LiveBellRelay.wireID(bell.id) + "/bindings/self"), "join binds original Bell")
+    let pairedRestart = try LiveBellRelay(configuration: config, proofProvider: proofProvider, journalURL: phoneURL, session: session)
+    try pairedRestart.deleteBell(bell.id, bellKey: bell.bellKey)
+    FixtureProtocol.paths = []
+    try await pairedRestart.synchronize(apnsToken: Data([7]))
+    let deletes = FixtureProtocol.paths.filter { $0.hasPrefix("DELETE ") }
+    require(deletes.count == 1 && deletes[0].hasPrefix("DELETE /bells/" + LiveBellRelay.wireID(bell.id) + "/bindings/device:"), "closing joined terminal only removes its device after restart")
+    print("\(checks) transport/configuration/recovery/Ask/pairing checks passed")
   }
 }

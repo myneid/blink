@@ -140,6 +140,11 @@ import UserNotifications
 
   func operationStatus(for id: UUID) -> AnyPublisher<BellOperationStatus, Never> { relay.operationStatus(for: id) }
 
+  func pairingRelay() throws -> LiveBellRelay {
+    guard let live = relay as? LiveBellRelay else { throw LiveBellRelay.Failure.configuration }
+    return live
+  }
+
   // MARK: Create and bind
 
   func createBell(name: String, ownerID: UUID? = nil) throws -> Bell {

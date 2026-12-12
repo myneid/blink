@@ -232,3 +232,31 @@ BELL_APNS_ENVIRONMENT =
 Relay owns queue retries; Tower forwards foreground/inactive and APNs endpoint events. Tower refresh retries concern received state only. Queue mutations do not fetch `/state`. Activation/background hints still reconcile received state; this does not promise background execution. Ask wire/authentication and notification presentation/receipt rules are unchanged.
 
 Cleanup removes acknowledged retired Bell records only when no unresolved Ask needs their credentials, along with their resolved submissions. Active Bell keys and unresolved operations are retained. Completed Ask history for still-active Bells is deliberately retained for idempotent choice recovery; it is not blindly trimmed.
+
+## Nearby device pairing (iOS 16+, Live Text capable devices)
+
+Use two trusted devices on the same relay, topic and APNs environment. Both
+must be eligible for enrollment. No relay or sender configuration changes.
+
+1. On the second device, open a terminal without a Bell. Quick Actions →
+   Bell → Join Existing Bell shows a fresh public key and fingerprint.
+2. In the original terminal, check Relay Status is confirmed, then choose
+   Bell → Share Bell. Scan the joining device. Compare the entire fingerprint
+   on both screens before approving. Cancel if it differs.
+3. On the joining device choose Scan encrypted reply. Scan the owner's QR,
+   confirm Join and allow notifications. Wait for Relay confirmed. If camera
+   access was denied, enable it in Settings. Restart both screens if dismissed.
+4. Background both apps. With permission, send one encrypted test using the
+   original sender. Check the actual title and body on both devices. Check
+   Silent and Off independently, then restore Loud. No new sender token needed.
+5. On a disposable test Bell, restart the joined device and close its joined
+   terminal. Confirm only its binding disappears. Do not close the original
+   terminal: closing the owner still retires the Bell for everyone.
+
+This is full trust, not a limited invitation. The management key, sender
+token and read secret travel encrypted to the joining device (ephemeral
+X25519, HKDF-SHA256 and ChaChaPoly). The receiver must scan directly from
+the trusted owner; the QR exchange is not an identity service. Management
+rights are not restricted by the server. Do not downgrade a joined device
+to a build unaware of joined records: older clients treat all terminals as
+owners. Never post pairing codes or diagnostics containing credentials.

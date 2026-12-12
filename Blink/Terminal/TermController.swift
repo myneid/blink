@@ -363,6 +363,14 @@ extension TermController {
     }
   }
 
+  func joinBell(_ incoming: Bell) throws {
+    guard let payload = _sessionPayload, payload.bell == nil else { throw BellPairing.Problem.duplicate }
+    try bellTower.pairingRelay().acceptPairing(incoming, ownerID: meta.key)
+    payload.bell = incoming
+    _observeBell()
+    try bindBell(level: .loud)
+  }
+
   func createBell(name: String) throws -> Bell {
     if let bell = bell { return bell }
     guard let payload = _sessionPayload else { throw BellError.missingPayload }

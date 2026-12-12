@@ -123,7 +123,7 @@
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>keyboard</string>
 	<key>NSCameraUsageDescription</key>
-	<string>to show FaceCam widget</string>
+	<string>Scan Blink Bell pairing codes or show the FaceCam widget.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use Face ID with Auto Lock</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
