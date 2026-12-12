@@ -170,6 +170,20 @@ struct BellReconnect: Equatable {
     return "ssh -t \(host) -- tmux attach-session -t \(tmux)"
   }
 
+  /// A host chosen for the Bell in Blink wins over the one named in the
+  /// ring, which is the sender's own hostname and often not a Blink host.
+  /// The tmux pane still comes from the ring.
+  static func resolve(chosenHost: String?, fromRing: BellReconnect?) -> BellReconnect? {
+    guard let host = chosenHost, isPlainWord(host, extra: "@") else { return fromRing }
+    return BellReconnect(host: host, tmux: fromRing?.tmux)
+  }
+
+  /// Blink host aliases that can be used in the reconnect command, sorted.
+  static func connectableHosts(_ aliases: [String]) -> [String] {
+    Array(Set(aliases.filter { isPlainWord($0, extra: "@") }))
+      .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+  }
+
   static func isPlainWord(_ s: String, extra: String) -> Bool {
     let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-" + extra)
     return !s.isEmpty && s.utf8.count <= 128 && !s.hasPrefix("-") && !s.hasPrefix(".")
