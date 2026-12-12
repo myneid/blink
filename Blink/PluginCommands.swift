@@ -12,7 +12,7 @@ enum PluginLibrary {
   static let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
     .appendingPathComponent("PortableApps", isDirectory: true)
   static let installed = root.appendingPathComponent("Plugins", isDirectory: true)
-  static let bundled = Bundle.main.resourceURL?.appendingPathComponent("Plugins", isDirectory: true)
+  static let bundled = Bundle.main.resourceURL?.appendingPathComponent("BundledPlugins", isDirectory: true)
 
   static func load(from folder: URL?) -> [PluginPackage] {
     guard let folder, let entries = try? FileManager.default.contentsOfDirectory(
