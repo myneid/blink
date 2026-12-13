@@ -106,6 +106,9 @@ extension TermController {
       }, at: 1)
     }
     if let bell = bell {
+      elements.append(UIAction(title: "Pending Questions", image: UIImage(systemName: "questionmark.bubble")) { [weak self] _ in
+        self?.present(BellInbox.controller(for: bell.id), animated: true)
+      })
       elements.insert(bellConnectMenu(bell), at: elements.firstIndex { $0 === receive }.map { $0 + 1 } ?? elements.count)
       if (try? BellTower.shared.pairingRelay().canShare(bell)) == true {
         elements.append(UIAction(title: "Share Bell", image: UIImage(systemName: "qrcode.viewfinder")) { [weak self] _ in
