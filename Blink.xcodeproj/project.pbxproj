@@ -5639,6 +5639,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
 				MARKETING_VERSION = 18.7.2;
+				OTHER_LDFLAGS = ("$(inherited)", "-Wl,-needed_framework,UserNotificationsUI", "-framework", UserNotifications, );
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID).BlinkNotificationContent";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -5687,6 +5688,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
 				MARKETING_VERSION = 18.7.2;
+				OTHER_LDFLAGS = ("$(inherited)", "-Wl,-needed_framework,UserNotificationsUI", "-framework", UserNotifications, );
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID).BlinkNotificationContent";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
