@@ -39,7 +39,7 @@
 			<real>0.25</real>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
-		<string>com.apple.usernotifications.content</string>
+		<string>com.apple.usernotifications.content-extension</string>
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).NotificationContent</string>
 	</dict>

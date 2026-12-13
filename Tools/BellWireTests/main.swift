@@ -82,3 +82,15 @@ require(language.buttons.map { $0.label } == ["PHP", "Swift", "Go", "Rust"], "ac
 require(language.buttons.allSatisfy { language.answer(category: language.category, action: $0.id) == [[$0.label]] }, "button sends displayed answer")
 require(pick.buttons.last?.label == "Zoë" && pick.buttons.last?.id == language.buttons.last?.id, "same category keeps separate labels")
 print("3 notification label checks passed")
+
+// Packaging is part of the notification contract: iOS won't load an
+// extension registered under an unknown extension point, even if signed.
+let plistURL = URL(fileURLWithPath: CommandLine.arguments[1])
+  .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  .appendingPathComponent("BlinkNotificationContent/Info.plist")
+let manifest = try PropertyListSerialization.propertyList(from: Data(contentsOf: plistURL), format: nil) as! [String: Any]
+let ext = manifest["NSExtension"] as! [String: Any]
+require(ext["NSExtensionPointIdentifier"] as? String == "com.apple.usernotifications.content-extension", "notification content extension point")
+let attrs = ext["NSExtensionAttributes"] as! [String: Any]
+require(attrs["UNNotificationExtensionCategory"] as? [String] == BellAskForm.QuickChoices.counts.map(BellAskForm.QuickChoices.category), "registered choice categories")
+print("2 notification registration checks passed")
