@@ -76,3 +76,9 @@ require(choices([]).quickChoices == nil, "text only")
 require(choices(["A\n2. B"]).quickChoices == nil, "ambiguous label")
 require(formPush.form!.quickChoices == nil, "compound form")
 print("11 quick choice checks passed")
+
+let language = choices(["PHP", "Swift", "Go", "Rust"]).quickChoices!
+require(language.buttons.map { $0.label } == ["PHP", "Swift", "Go", "Rust"], "actual option titles")
+require(language.buttons.allSatisfy { language.answer(category: language.category, action: $0.id) == [[$0.label]] }, "button sends displayed answer")
+require(pick.buttons.last?.label == "Zoë" && pick.buttons.last?.id == language.buttons.last?.id, "same category keeps separate labels")
+print("3 notification label checks passed")

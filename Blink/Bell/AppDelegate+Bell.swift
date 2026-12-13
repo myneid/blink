@@ -107,15 +107,11 @@ extension AppDelegate {
       let actions = [UNNotificationAction(identifier: "BELL_APPROVE", title: "Approve", options: [.authenticationRequired]),
                      UNNotificationAction(identifier: "BELL_DENY", title: "Deny", options: [.authenticationRequired])]
       let category = UNNotificationCategory(identifier: "BELL_CONFIRM", actions: actions, intentIdentifiers: [])
-      let answer = UNNotificationAction(identifier: "BELL_ANSWER", title: "Answer", options: [.foreground, .authenticationRequired])
+      let answer = UNNotificationAction(identifier: "BELL_ANSWER", title: "Answer in Blink", options: [.foreground, .authenticationRequired])
       let form = UNNotificationCategory(identifier: "BELL_FORM", actions: [answer], intentIdentifiers: [])
       let menus = BellAskForm.QuickChoices.counts.map { count in
-        let picks = (0..<count).map { index in
-          UNNotificationAction(identifier: BellAskForm.QuickChoices.action(index),
-                               title: "Choose \(index + 1)", options: [.authenticationRequired])
-        }
         return UNNotificationCategory(identifier: BellAskForm.QuickChoices.category(count),
-                                      actions: picks, intentIdentifiers: [])
+                                      actions: [answer], intentIdentifiers: [])
       }
       var categories = existing.filter { $0.identifier != "BELL_CONFIRM" && $0.identifier != "BELL_FORM" }
       for menu in menus {

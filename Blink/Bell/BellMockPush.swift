@@ -172,6 +172,9 @@ struct BellAskForm: Decodable {
 
     let question: Question
     var category: String { Self.category(question.options.count) }
+    var buttons: [(id: String, label: String)] {
+      question.options.enumerated().map { (Self.action($0.offset), $0.element.label) }
+    }
     var body: String {
       question.options.enumerated().map { "\($0.offset + 1). \($0.element.label)" }
         .joined(separator: "\n")
