@@ -3,43 +3,49 @@ import UserNotifications
 import UserNotificationsUI
 
 final class NotificationContent: UIViewController, UNNotificationContentExtension {
-  private let prompt = UILabel()
+  @IBOutlet private weak var prompt: UILabel!
 
   override func viewDidLoad() {
     super.viewDidLoad()
     prompt.font = .preferredFont(forTextStyle: .headline)
     prompt.adjustsFontForContentSizeCategory = true
     prompt.numberOfLines = 0
-    view.addSubview(prompt)
+    prompt.textColor = .label
   }
 
-  override func viewDidLayoutSubviews() {
-    super.viewDidLayoutSubviews()
-    let width = max(1, view.bounds.width - 32)
-    let height = ceil(prompt.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-    prompt.frame = CGRect(x: 16, y: 12, width: width, height: height)
-    let size = CGSize(width: view.bounds.width, height: height + 24)
-    if preferredContentSize != size { preferredContentSize = size }
+  private func display(_ text: String) {
+    prompt.text = text
+    let width = view.bounds.width
+    guard width > 40 else { return }
+    let height = prompt.sizeThatFits(CGSize(width: width - 40, height: .greatestFiniteMagnitude)).height
+    preferredContentSize = CGSize(width: width, height: max(56, ceil(height) + 16))
   }
 
   func didReceive(_ notification: UNNotification) {
+    loadViewIfNeeded()
     let content = notification.request.content
     let info = content.userInfo
     // Reset on reuse, including expired questions and unavailable shared storage.
-    extensionContext?.notificationActions = [
+    var actions = [
       UNNotificationAction(identifier: "BELL_ANSWER", title: "Answer in Blink",
                            options: [.authenticationRequired, .foreground])
     ]
-    prompt.text = "Open Blink to review this question."
-    view.setNeedsLayout()
+    defer { extensionContext?.notificationActions = actions }
     guard let id = BellWireEnvelope.bellID(info),
           let ask = (info["bell"] as? [String: Any])?["ask"] as? [String: Any],
-          let expiry = ask["expires_at"] as? Double, expiry > Date().timeIntervalSince1970,
-          let binding = try? BellBindingStore().binding(for: id),
-          let choices = BellMockPush.decode(info, contentSecret: binding.contentSecret)?.form?.quickChoices,
-          choices.category == content.categoryIdentifier else { return }
-    prompt.text = choices.question.question
-    extensionContext?.notificationActions = choices.buttons.map {
+          let expiry = ask["expires_at"] as? Double else {
+      return display("Question details unavailable. Open Blink.")
+    }
+    guard expiry > Date().timeIntervalSince1970 else { return display("This question expired.") }
+    guard let binding = try? BellBindingStore().binding(for: id) else {
+      return display("Bell unavailable. Open Blink.")
+    }
+    guard let choices = BellMockPush.decode(info, contentSecret: binding.contentSecret)?.form?.quickChoices,
+          choices.category == content.categoryIdentifier else {
+      return display("Choices unavailable. Open Blink to answer.")
+    }
+    display(choices.question.question)
+    actions = choices.buttons.map {
       UNNotificationAction(identifier: $0.id, title: $0.label, options: [.authenticationRequired])
     }
   }

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B37500000000000000000072 /* MainInterface.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = B37500000000000000000071 /* MainInterface.storyboard */; };
  A02B462A5D384777A0000001 /* LiveBellRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02B462A5D384777A0000002 /* LiveBellRelay.swift */; };
 		0716B5721CFFAB9300268B5B /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 0716B52A1CFFAB9300268B5B /* AppDelegate.m */; };
 		0716B5741CFFAB9300268B5B /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0716B52C1CFFAB9300268B5B /* LaunchScreen.storyboard */; };
@@ -796,6 +797,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B37500000000000000000071 /* MainInterface.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = MainInterface.storyboard; sourceTree = "<group>"; };
  A02B462A5D384777A0000002 /* LiveBellRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBellRelay.swift; sourceTree = "<group>"; };
 		0716B5291CFFAB9300268B5B /* AppDelegate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		0716B52A1CFFAB9300268B5B /* AppDelegate.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
@@ -2574,6 +2576,7 @@
 			isa = PBXGroup;
 			children = (
 				B37500000000000000000005 /* NotificationContent.swift */,
+				B37500000000000000000071 /* MainInterface.storyboard */,
 				B37500000000000000000006 /* Info.plist */,
 				B37500000000000000000007 /* BlinkNotificationContent.entitlements */,
 			);
@@ -3388,7 +3391,9 @@
 		B37500000000000000000020 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (
+				B37500000000000000000072 /* MainInterface.storyboard in Resources */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
