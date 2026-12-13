@@ -74,11 +74,16 @@ import StoreKit
     let defaultEnvironment = "sandbox"
     // Diagnostic launch overrides remain available for Carlos's development Relay.
     let address = UserDefaults.standard.string(forKey: "BellRelayURL") ?? setting("BELL_RELAY_URL", fallback: "https://bell.blink.sh")
-    let environment = UserDefaults.standard.string(forKey: "BellAPNsEnvironment") ?? setting("BELL_APNS_ENVIRONMENT", fallback: defaultEnvironment)
+    let fallback = UserDefaults.standard.string(forKey: "BellAPNsEnvironment") ?? setting("BELL_APNS_ENVIRONMENT", fallback: defaultEnvironment)
     #else
     let address = setting("BELL_RELAY_URL", fallback: "https://bell.blink.sh")
-    let environment = setting("BELL_APNS_ENVIRONMENT", fallback: "production")
+    let fallback = setting("BELL_APNS_ENVIRONMENT", fallback: "production")
     #endif
+    // App Store builds can lack an embedded profile. Keep the distribution
+    // fallback in that case, but never override a known signing environment.
+    let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+      .flatMap { try? Data(contentsOf: $0) }
+    let environment = BellPushEnvironment.resolve(profile: profile, fallback: fallback)
     guard let url = URL(string: address), let topic = Bundle.main.bundleIdentifier else {
       return BellTower(relay: UnavailableBellRelay(error: LiveBellRelay.Failure.configuration))
     }

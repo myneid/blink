@@ -61,6 +61,21 @@ func hexData(_ hex: String) -> Data {
 
 @main struct Tests {
   @MainActor static func main() async throws {
+    func profile(_ value: String) throws -> Data {
+      let xml = try PropertyListSerialization.data(fromPropertyList: ["Entitlements": ["aps-environment": value]],
+                                                     format: .xml, options: 0)
+      return Data([0x30, 0x80, 0xff]) + xml + Data([0xff, 0x00])
+    }
+    let development = try profile("development")
+    let distribution = try profile("production")
+    require(BellPushEnvironment.resolve(profile: development, fallback: "production") == "sandbox", "development signing wins without DEBUG")
+    require(BellPushEnvironment.resolve(profile: distribution, fallback: "sandbox") == "production", "production signing wins over stale override")
+    require(BellPushEnvironment.resolve(profile: nil, fallback: "production") == "production", "store build without profile")
+    require(BellPushEnvironment.resolve(profile: Data("<plist".utf8), fallback: "sandbox") == "sandbox", "truncated profile")
+    if let path = ProcessInfo.processInfo.environment["BELL_TEST_PROFILE"] {
+      let real = try Data(contentsOf: URL(fileURLWithPath: path))
+      require(BellPushEnvironment.resolve(profile: real, fallback: "production") == "sandbox", "local development provisioning profile")
+    }
     require(LiveBellRelay.Configuration(baseURL: URL(string: "https://fixture.invalid")!, topic: "test", environment: "sandbox").isValid, "valid configuration")
     require(!LiveBellRelay.Configuration(baseURL: URL(string: "https://fixture.invalid/unsafe")!, topic: "test", environment: "sandbox").isValid, "reject path-bearing configuration")
     require(!LiveBellRelay.Configuration(baseURL: URL(string: "https://fixture.invalid")!, topic: "test", environment: "typo").isValid, "reject invalid APNs environment")
