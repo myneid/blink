@@ -78,7 +78,11 @@ extension MockBellRelay: BellRelayOperations {
 
   struct Record: Codable {
     let bell: Bell
-    let ownerID: UUID?
+    // Legacy ownerID now means preferred tab only. The journal owns the Bell.
+    var ownerID: UUID?
+    var displayName: String? = nil
+    var isDefault: Bool? = nil
+    var label: String { displayName ?? bell.name }
     // Missing in older journals. Only the creating device may retire the Bell.
     var joined: Bool? = nil
     var revision = 0
@@ -248,20 +252,52 @@ extension MockBellRelay: BellRelayOperations {
     kick()
   }
 
+  // Local-only edits must not advance relay revisions or schedule a network operation.
+  var savedBells: [Record] { journal.records.filter { !$0.retired && !$0.expired } }
+
+  func assign(_ id: UUID?, to tab: UUID) throws {
+    var value = journal
+    if let id, !savedBells.contains(where: { $0.bell.id == id }) { throw Failure.missingRecord }
+    guard savedBells.first(where: { $0.ownerID == tab })?.bell.id != id else { return }
+    for i in value.records.indices {
+      if value.records[i].ownerID == tab { value.records[i].ownerID = nil }
+      if value.records[i].bell.id == id { value.records[i].ownerID = tab }
+    }
+    try save(value)
+  }
+
+  func setDefault(_ id: UUID?) throws {
+    guard id == nil || savedBells.contains(where: { $0.bell.id == id }) else { throw Failure.missingRecord }
+    var value = journal
+    for i in value.records.indices { value.records[i].isDefault = value.records[i].bell.id == id }
+    try save(value)
+  }
+
+  func rename(_ id: UUID, to name: String) throws {
+    var value = journal
+    guard let i = value.records.firstIndex(where: { $0.bell.id == id && !$0.retired && !$0.expired })
+      else { throw Failure.missingRecord }
+    value.records[i].displayName = name
+    try save(value)
+  }
+
   func pairingScope() throws -> String {
     guard let config = configuration, config.isValid else { throw Failure.configuration }
     return [config.baseURL.absoluteString, config.topic, config.environment].joined(separator: "|")
   }
 
-  func acceptPairing(_ bell: Bell, ownerID: UUID) throws {
+  func acceptPairing(_ bell: Bell, ownerID: UUID, replacing: Bool = false) throws {
     _ = try pairingScope()
     try BellPairing.validate(bell)
-    if let existing = journal.records.first(where: { $0.bell.id == bell.id || $0.ownerID == ownerID }) {
+    if let existing = journal.records.first(where: { $0.bell.id == bell.id || (!replacing && $0.ownerID == ownerID && !$0.retired && !$0.expired) }) {
       guard existing.joined == true, existing.ownerID == ownerID, existing.bell == bell,
             !existing.retired, !existing.expired else { throw BellPairing.Problem.duplicate }
       return
     }
     var value = journal
+    if replacing {
+      for i in value.records.indices where value.records[i].ownerID == ownerID { value.records[i].ownerID = nil }
+    }
     value.records.append(Record(bell: bell, ownerID: ownerID, joined: true, provisioned: true))
     try save(value)
   }
@@ -272,15 +308,24 @@ extension MockBellRelay: BellRelayOperations {
   }
 
   func createBell(name: String, ownerID: UUID?) throws -> Bell {
+    try createBell(name: name, ownerID: ownerID, replacing: false)
+  }
+
+  func createBell(name: String, ownerID: UUID?, replacing: Bool) throws -> Bell {
     guard configuration?.isValid == true else { throw Failure.configuration }
-    if let ownerID = ownerID, let existing = journal.records.first(where: { $0.ownerID == ownerID && !$0.retired }) {
-      guard !existing.expired else { throw Failure.expired }; return existing.bell
+    if !replacing, let ownerID = ownerID, let existing = journal.records.first(where: { $0.ownerID == ownerID && !$0.retired && !$0.expired }) {
+      return existing.bell
     }
     let key = Curve25519.Signing.PrivateKey()
     let token = "bell_" + Self.url64(Data([2]) + (try Self.random(16)))
     let bell = Bell(id: UUID(), name: name, token: token, bellKey: key.rawRepresentation.base64EncodedString(),
                     contentSecret: try Self.random(32).base64EncodedString())
-    var value = journal; value.records.append(Record(bell: bell, ownerID: ownerID)); try save(value)
+    var value = journal
+    if replacing, let ownerID {
+      for i in value.records.indices where value.records[i].ownerID == ownerID { value.records[i].ownerID = nil }
+    }
+    value.records.append(Record(bell: bell, ownerID: ownerID))
+    try save(value)
     return bell
   }
   func bind(_ id: UUID, bellKey: String, apnsToken: Data?, level: Bell.ReceiveLevel) throws -> Bell.RelayBindingResponse {

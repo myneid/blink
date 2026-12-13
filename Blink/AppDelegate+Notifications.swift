@@ -39,6 +39,13 @@ extension AppDelegate {
     guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
           let delegate = response.targetScene?.delegate as? SceneDelegate else { return }
     let content = response.notification.request.content
+    // Resolve the current assignment, not a stale target embedded in an old notification.
+    if let id = BellWireEnvelope.bellID(content.userInfo) ?? BellMockPush.decode(content.userInfo)?.bellID,
+       let live = try? BellTower.shared.pairingRelay() {
+      guard let record = live.savedBells.first(where: { $0.bell.id == id }) else { return }
+      delegate.spaceController.openSavedBell(record, command: Self.bellReconnect(content.userInfo)?.sshCommand)
+      return
+    }
     // An encrypted ring that names its host (`ring` on a remote machine)
     // reconnects there and attaches to its tmux pane, so a closed tab or a
     // dropped connection doesn't strand you.

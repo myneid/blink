@@ -277,12 +277,54 @@ func hexData(_ hex: String) -> Data {
     require(!phone.canShare(bell), "joined terminal cannot reshare")
     require(!FixtureProtocol.paths.contains("POST /bells"), "joining never creates a second Bell")
     require(FixtureProtocol.paths.contains("PUT /bells/" + LiveBellRelay.wireID(bell.id) + "/bindings/self"), "join binds original Bell")
+    let joinedTab = phone.savedBells.first!.ownerID!
+    FixtureProtocol.paths = []
+    try phone.assign(nil, to: joinedTab)
+    require(phone.savedBells.first?.level == .loud && !phone.hasPendingOperations, "closing joined tab keeps loud binding")
+    try phone.rename(incoming.id, to: "My shared bell")
+    try phone.setDefault(incoming.id)
+    let replacement = UUID()
+    try phone.assign(incoming.id, to: replacement)
+    require(FixtureProtocol.paths.isEmpty, "moving and renaming never touch the relay")
+    let libraryURL = directory.appendingPathComponent("library.json")
+    let library = try LiveBellRelay(configuration: config, proofProvider: proofProvider, journalURL: libraryURL, session: session)
+    let originalTab = UUID()
+    let first = try library.createBell(name: "One", ownerID: originalTab)
+    _ = try library.bind(first.id, bellKey: first.bellKey, apnsToken: Data([7]), level: .silent)
+    try await library.synchronize(apnsToken: Data([7]))
+    FixtureProtocol.paths = []
+    // Original journals predate both optional display properties.
+    let oldURL = LiveBellRelay.scopedURL(libraryURL, origin: config.baseURL.absoluteString)
+    let oldData = try Data(contentsOf: oldURL)
+    let original = try LiveBellRelay(configuration: config, proofProvider: proofProvider, journalURL: libraryURL, session: session)
+    require(original.savedBells.first?.ownerID == originalTab && original.savedBells.first?.label == "One", "legacy owner and name resolved")
+    require(original.savedBells.first?.isDefault == nil && original.savedBells.first?.bell == first, "legacy defaults and keys preserved")
+    require((try! Data(contentsOf: oldURL)) == oldData, "opening an existing library never rewrites credentials")
+    try original.assign(nil, to: originalTab)
+    let reopened = try LiveBellRelay(configuration: config, proofProvider: proofProvider, journalURL: libraryURL, session: session)
+    require(reopened.savedBells.first?.bell == first && reopened.savedBells.first?.ownerID == nil, "closed owner survives restart with original keys")
+    require(!reopened.hasPendingOperations && reopened.savedBells.first?.level == .silent, "owner close preserves silent subscription")
+    require(reopened.canShare(first) && FixtureProtocol.paths.isEmpty, "owner close never deletes bell")
+    try reopened.assign(first.id, to: replacement)
+    let next = try reopened.createBell(name: "Two", ownerID: replacement, replacing: true)
+    require(reopened.savedBells.count == 2 && reopened.savedBells.first?.ownerID == nil, "creating another bell keeps first")
+    try reopened.setDefault(first.id)
+    try reopened.setDefault(next.id)
+    require(reopened.savedBells.filter { $0.isDefault == true }.map { $0.bell.id } == [next.id], "only one default")
+    try reopened.assign(first.id, to: replacement)
+    require(reopened.savedBells.filter { $0.ownerID == replacement }.map { $0.bell.id } == [first.id], "one primary bell per tab")
+    do { try reopened.assign(UUID(), to: replacement); preconditionFailure("unknown assignment") }
+    catch LiveBellRelay.Failure.missingRecord {}
+    require(reopened.savedBells.first?.ownerID == replacement, "failed assignment leaves previous tab intact")
     let pairedRestart = try LiveBellRelay(configuration: config, proofProvider: proofProvider, journalURL: phoneURL, session: session)
+    let saved = pairedRestart.savedBells.first!
+    require(saved.bell == incoming && saved.joined == true && saved.ownerID == replacement, "joined credentials and role survive restart")
+    require(saved.label == "My shared bell" && saved.isDefault == true, "default and local label persist")
     try pairedRestart.deleteBell(bell.id, bellKey: bell.bellKey)
     FixtureProtocol.paths = []
     try await pairedRestart.synchronize(apnsToken: Data([7]))
     let deletes = FixtureProtocol.paths.filter { $0.hasPrefix("DELETE ") }
-    require(deletes.count == 1 && deletes[0].hasPrefix("DELETE /bells/" + LiveBellRelay.wireID(bell.id) + "/bindings/device:"), "closing joined terminal only removes its device after restart")
+    require(deletes.count == 1 && deletes[0].hasPrefix("DELETE /bells/" + LiveBellRelay.wireID(bell.id) + "/bindings/device:"), "explicitly leaving only removes its device after restart")
     print("\(checks) transport/configuration/recovery/Ask/pairing checks passed")
   }
 }
