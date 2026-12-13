@@ -97,7 +97,7 @@ struct PluginWebView: UIViewControllerRepresentable {
   /// ships inside Blink, never to an installed app that reuses the ID.
   static func isBundled(_ package: PluginPackage, id: String) -> Bool {
     guard package.manifest.id == id,
-          let bundled = Bundle.main.resourceURL?.appendingPathComponent("Plugins/" + id) else { return false }
+          let bundled = Bundle.main.resourceURL?.appendingPathComponent("BundledPlugins/" + id) else { return false }
     return package.root == bundled.resolvingSymlinksInPath().standardizedFileURL
   }
 
