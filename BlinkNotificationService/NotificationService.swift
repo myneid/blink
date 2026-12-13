@@ -80,9 +80,15 @@ final class NotificationService: UNNotificationServiceExtension {
       if let body = push.preparedBody { content.body = body }
     }
     if let envelope = original.userInfo["bell"] as? [String: Any], let ask = envelope["ask"] as? [String: Any] {
-      guard ask["kind"] as? String == "confirm", ask["ask_id"] as? String == envelope["id"] as? String, let expires = ask["expires_at"] as? Double,
+      guard ask["kind"] as? String == (push.form == nil ? "confirm" : "form"), ask["ask_id"] as? String == envelope["id"] as? String, let expires = ask["expires_at"] as? Double,
             expires > Date().timeIntervalSince1970 else { content.categoryIdentifier = ""; return content }
-      content.categoryIdentifier = "BELL_CONFIRM"
+      if let choices = push.form?.quickChoices {
+        content.categoryIdentifier = choices.category
+        content.title = choices.question.question
+        content.body = choices.body
+      } else {
+        content.categoryIdentifier = push.form == nil ? "BELL_CONFIRM" : "BELL_FORM"
+      }
     }
     content.targetContentIdentifier = binding.workURL.absoluteString
     return content

@@ -222,6 +222,8 @@ class TermController: UIViewController {
   required init(meta: SessionMeta? = nil) {
     _meta = meta ?? SessionMeta()
     super.init(nibName: nil, bundle: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshSavedBell(_:)),
+      name: BellTower.assignmentsChanged, object: nil)
   }
 
   convenience init(sceneRole: UISceneSession.Role? = nil, sessionPayload: TermSessionPayload? = nil,
@@ -353,9 +355,19 @@ class TermController: UIViewController {
   }
 }
 
-// MARK: - Terminal-owned Bell
+// MARK: - Saved Bell assignment
 extension TermController {
-  var bell: Bell? { _sessionPayload?.bell }
+  @objc private func refreshSavedBell(_ notification: Notification) {
+    _observeBell()
+    delegate?.terminalBellStateChanged?(control: self)
+  }
+
+  var bell: Bell? {
+    if let live = try? bellTower.pairingRelay() {
+      return live.savedBells.first { $0.ownerID == meta.key }?.bell
+    }
+    return _sessionPayload?.bell
+  }
   var bellBinding: Bell.LocalBinding? {
     get throws {
       guard let bell = bell else { return nil }
@@ -363,13 +375,24 @@ extension TermController {
     }
   }
 
-  func createBell(name: String) throws -> Bell {
-    if let bell = bell { return bell }
+  func joinBell(_ incoming: Bell) throws {
+    guard _sessionPayload != nil else { throw BellPairing.Problem.duplicate }
+    try bellTower.pairingRelay().acceptPairing(incoming, ownerID: meta.key, replacing: true)
+    _sessionPayload?.bell = nil
+    _observeBell()
+    try bindBell(level: .loud)
+  }
+
+  func createBell(name: String, replacing: Bool = false) throws -> Bell {
+    if !replacing, let bell = bell { return bell }
     guard let payload = _sessionPayload else { throw BellError.missingPayload }
-    let bell = try bellTower.createBell(name: name, ownerID: meta.key)
-    payload.bell = bell
-    // NOTE: A crash before suspension can lose this Bell's owner association.
-    // In the future, persist Bell ownership before binding, independently of session suspension.
+    let bell: Bell
+    if replacing, let live = try? bellTower.pairingRelay() {
+      bell = try live.createBell(name: name, ownerID: meta.key, replacing: true)
+    } else {
+      bell = try bellTower.createBell(name: name, ownerID: meta.key)
+    }
+    payload.bell = (try? bellTower.pairingRelay()) == nil ? bell : nil
     _observeBell()
     try bindBell(level: .loud) // explicit prototype creation policy
 
@@ -399,9 +422,9 @@ extension TermController {
     try bellTower.unbind(bell.id, bellKey: bell.bellKey)
   }
 
-  // Called only on logical deletion only, never a Slot move or runtime stop.
+  // Explicit retirement only. Closing tabs must never call this.
   func retireBell() throws {
-    guard let bell = self.bell ?? SessionStore.shared.bell(forKey: meta.key) else { return }
+    guard let bell = self.bell else { return }
     defer {
       _bellObservation = nil
       _sessionPayload?.bell = nil

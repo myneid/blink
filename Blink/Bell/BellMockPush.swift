@@ -39,6 +39,7 @@ struct BellMockPush: Decodable {
   var preparedBody: String? = nil
   /// Set only for encrypted messages whose meta names a host.
   var reconnect: BellReconnect? = nil
+  var form: BellAskForm? = nil
   let mock: Bool
   let bellID: UUID
   let messageID: UUID?
@@ -131,7 +132,77 @@ enum BellWireEnvelope {
     result.preparedTitle = title
     result.preparedBody = body
     if e["enc"] as? Bool == true { result.reconnect = BellReconnect(meta: readable["meta"]) }
+    if let raw = readable["form"], e["enc"] as? Bool == true {
+      guard let ask = e["ask"] as? [String: Any], ask["kind"] as? String == "form",
+            ask["ask_id"] as? String == e["id"] as? String else { throw Invalid.envelope }
+      let form = try JSONDecoder().decode(BellAskForm.self, from: JSONSerialization.data(withJSONObject: raw))
+      guard form.valid else { throw Invalid.envelope }
+      result.form = form
+      result.reconnect = nil
+    }
     return result
+  }
+}
+
+struct BellAskForm: Decodable {
+  struct Question: Decodable {
+    struct Option: Decodable {
+      let label: String
+      let description: String?
+    }
+    let question: String
+    let options: [Option]
+    let multiSelect: Bool
+    let other: Bool
+  }
+  let questions: [Question]
+  var valid: Bool {
+    (1...4).contains(questions.count) && questions.allSatisfy { q in
+      !q.question.isEmpty && q.options.count <= 10 && (!q.options.isEmpty || q.other) &&
+      Set(q.options.map(\.label)).count == q.options.count && q.options.allSatisfy { !$0.label.isEmpty }
+    }
+  }
+
+  // Stable categories avoid registering private labels globally or overwriting
+  // another pending question's actions. The notification body provides the key.
+  struct QuickChoices {
+    static let counts = 1...4
+    static func category(_ count: Int) -> String { "BELL_CHOICES_\(count)" }
+    static func action(_ index: Int) -> String { "BELL_PICK_\(index + 1)" }
+
+    let question: Question
+    var category: String { Self.category(question.options.count) }
+    var buttons: [(id: String, label: String)] {
+      question.options.enumerated().map { (Self.action($0.offset), $0.element.label) }
+    }
+    var body: String {
+      question.options.enumerated().map { "\($0.offset + 1). \($0.element.label)" }
+        .joined(separator: "\n")
+    }
+    func answer(category: String, action: String) -> [[String]]? {
+      guard category == self.category,
+            let i = question.options.indices.first(where: { Self.action($0) == action }) else { return nil }
+      return [[question.options[i].label]]
+    }
+  }
+
+  var quickChoices: QuickChoices? {
+    guard valid, questions.count == 1, let q = questions.first, !q.multiSelect,
+          QuickChoices.counts.contains(q.options.count),
+          q.options.allSatisfy({ !$0.label.contains(where: { $0.isNewline }) &&
+            !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+    return QuickChoices(question: q)
+  }
+
+  enum Invalid: Error { case answer }
+  static func seal(_ answers: [[String]], secret: String, bellID: UUID, askID: String) throws -> String {
+    let data = try JSONEncoder().encode(answers)
+    guard data.count <= 2020, let key = BellWireEnvelope.bytes(secret), key.count == 32 else { throw Invalid.answer }
+    let id = bellID.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    let aad = Data("blinkbell/answer/v2:\(id):\(askID)".utf8)
+    let box = try ChaChaPoly.seal(data, using: SymmetricKey(data: key), authenticating: aad)
+    return "v2." + box.combined.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
   }
 }
 

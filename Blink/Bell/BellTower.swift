@@ -118,12 +118,14 @@ import UserNotifications
     }
   }
 
-  func answerAsk(bellID: UUID, askID: String, verdict: String) async {
+  @discardableResult func answerAsk(bellID: UUID, askID: String, verdict: String) async -> String {
     do {
       let status = try await relay.submitVerdict(bellID: bellID, askID: askID, verdict: verdict)
       Zuse.logger(.machine, "Bell").info("Ask result: \(status)")
+      return status
     } catch {
       Zuse.logger(.machine, "Bell").error("Ask response retained for retry: \(error.localizedDescription)")
+      return "retryable_failure"
     }
   }
 
@@ -139,6 +141,11 @@ import UserNotifications
   }
 
   func operationStatus(for id: UUID) -> AnyPublisher<BellOperationStatus, Never> { relay.operationStatus(for: id) }
+
+  func pairingRelay() throws -> LiveBellRelay {
+    guard let live = relay as? LiveBellRelay else { throw LiveBellRelay.Failure.configuration }
+    return live
+  }
 
   // MARK: Create and bind
 
@@ -178,6 +185,7 @@ import UserNotifications
 
   func retireBell(_ bellID: Bell.ID, bellKey: String) throws {
     try relay.deleteBell(bellID, bellKey: bellKey)
+    defer { NotificationCenter.default.post(name: Self.assignmentsChanged, object: nil) }
     let subject = snapshots.removeValue(forKey: bellID)
     subject?.send(nil)
     subject?.send(completion: .finished)
@@ -185,6 +193,25 @@ import UserNotifications
 
     try bindingStore.removeState(for: bellID)
     try bindingStore.setConnectHost(nil, for: bellID)
+  }
+
+  static let assignmentsChanged = Notification.Name("BlinkBellAssignmentsChanged")
+
+  func assign(_ bell: Bell?, to tab: UUID) throws {
+    let live = try pairingRelay()
+    try live.assign(bell?.id, to: tab)
+    defer { NotificationCenter.default.post(name: Self.assignmentsChanged, object: nil) }
+    // Never unbind or change the device receive level just to move a tab.
+    if let bell, let old = try bindingStore.binding(for: bell.id) {
+      let updated = Bell.LocalBinding(contentSecret: old.contentSecret, workURL: WorkURL.terminal(tab),
+                                      acceptsPlaintext: old.acceptsPlaintext, level: old.level)
+      try bindingStore.save(updated, for: bell.id)
+    }
+  }
+
+  func detachTab(_ key: UUID) {
+    do { try pairingRelay().assign(nil, to: key) }
+    catch { Zuse.logger(.machine, "Bell").error("Could not clear preferred tab; keeping Bell") }
   }
 
   // MARK: Local work association
