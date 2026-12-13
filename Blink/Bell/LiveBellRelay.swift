@@ -3,6 +3,24 @@ import CryptoKit
 import Foundation
 import Security
 
+// iOS development builds can be compiled without Swift DEBUG. Read the
+// embedded profile for routing only, never as an authorization decision.
+enum BellPushEnvironment {
+  static func resolve(profile: Data?, fallback: String) -> String {
+    guard let profile,
+          let start = profile.range(of: Data("<plist".utf8)),
+          let end = profile.range(of: Data("</plist>".utf8), in: start.lowerBound..<profile.endIndex),
+          let plist = try? PropertyListSerialization.propertyList(
+            from: profile.subdata(in: start.lowerBound..<end.upperBound), format: nil) as? [String: Any],
+          let entitlements = plist["Entitlements"] as? [String: Any] else { return fallback }
+    switch entitlements["aps-environment"] as? String {
+    case "development": return "sandbox"
+    case "production": return "production"
+    default: return fallback
+    }
+  }
+}
+
 // These synchronous methods only persist desired operations. Network I/O is
 // asynchronous and never blocks a menu, Terminal close, or the main thread.
 enum BellOperationStatus: Equatable {
