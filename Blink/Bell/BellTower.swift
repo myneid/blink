@@ -185,6 +185,7 @@ import UserNotifications
 
   func retireBell(_ bellID: Bell.ID, bellKey: String) throws {
     try relay.deleteBell(bellID, bellKey: bellKey)
+    defer { NotificationCenter.default.post(name: Self.assignmentsChanged, object: nil) }
     let subject = snapshots.removeValue(forKey: bellID)
     subject?.send(nil)
     subject?.send(completion: .finished)
@@ -192,6 +193,25 @@ import UserNotifications
 
     try bindingStore.removeState(for: bellID)
     try bindingStore.setConnectHost(nil, for: bellID)
+  }
+
+  static let assignmentsChanged = Notification.Name("BlinkBellAssignmentsChanged")
+
+  func assign(_ bell: Bell?, to tab: UUID) throws {
+    let live = try pairingRelay()
+    try live.assign(bell?.id, to: tab)
+    defer { NotificationCenter.default.post(name: Self.assignmentsChanged, object: nil) }
+    // Never unbind or change the device receive level just to move a tab.
+    if let bell, let old = try bindingStore.binding(for: bell.id) {
+      let updated = Bell.LocalBinding(contentSecret: old.contentSecret, workURL: WorkURL.terminal(tab),
+                                      acceptsPlaintext: old.acceptsPlaintext, level: old.level)
+      try bindingStore.save(updated, for: bell.id)
+    }
+  }
+
+  func detachTab(_ key: UUID) {
+    do { try pairingRelay().assign(nil, to: key) }
+    catch { Zuse.logger(.machine, "Bell").error("Could not clear preferred tab; keeping Bell") }
   }
 
   // MARK: Local work association

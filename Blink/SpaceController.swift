@@ -438,14 +438,8 @@ Please go to your subscriptions and cancel one of them!
   }
 
   func _closeCurrentTerm() {
-    do {
-      // _popCurrentTerm is also used by moves. Retire only here,
-      // before the Terminal-owned payload is removed.
-      try currentTerm()?.retireBell()
-    } catch {
-      log.error("Could not retire Terminal Bell during tab close: \(error.localizedDescription)")
-    }
     if let key = machine.currentSessionKey {
+      BellTower.shared.detachTab(key)
       machine.stopSession(for: key)
     }
     _popCurrentTerm()
@@ -609,17 +603,8 @@ extension SpaceController: UIStateRestorable {
         return
       }
 
-      // A discarded window deletes its Terminal owners too.
       for slot in MachineStore.shared.machineState(id: machineID)?.slots ?? [] {
-        if let bell = SessionStore.shared.bell(forKey: slot.sessionKey) {
-          do {
-            try BellTower.shared.retireBell(bell.id, bellKey: bell.bellKey)
-          } catch {
-            // In any case, the discard cannot held the machine from destruction.
-            // Unused bells will get cleaned by the relay.
-            Zuse.logger(.machine, "Bell").error("Could not retire a discarded window Bell; continuing window discard")
-          }
-        }
+        BellTower.shared.detachTab(slot.sessionKey)
       }
       MachineStore.shared.destroy(id: machineID)
     }
@@ -831,7 +816,7 @@ extension SpaceController {
     case .tabClose: _closeCurrentTerm()
     case .tabMoveToOtherWindow: _moveToOtherWindowAction()
     case .toggleKeyCast: _toggleKeyCast()
-    case .tabNew: _newShellAction()
+    case .tabNew: newShellAction()
     case .tabNext: _advanceShell(by: 1)
     case .tabPrev: _advanceShell(by: -1)
     case .tabNextCycling: _advanceShellCycling(by: 1)
@@ -875,8 +860,25 @@ extension SpaceController {
     _createTerminal(userActivity: nil, animated: animated, sessionPayload: payload)
   }
 
+  func openSavedBell(_ record: LiveBellRelay.Record, command: String?) {
+    // Preserve explicit SSH/tmux reconnects rather than typing into an existing shell.
+    if command == nil, let key = record.ownerID, machine.sessionKeys.contains(key) {
+      if machine.currentSessionKey != key { moveToShellAction(key: key) }
+      return
+    }
+    _newShellAction(command: command ?? "", animated: false)
+    guard let key = machine.currentSessionKey else { return }
+    do { try BellTower.shared.assign(record.bell, to: key) }
+    catch { log.error("Unable to attach saved Bell to replacement tab") }
+  }
+
   @objc func newShellAction() {
     _newShellAction()
+    if let live = try? BellTower.shared.pairingRelay(),
+       let record = live.savedBells.first(where: { $0.isDefault == true && $0.ownerID == nil }),
+       let key = machine.currentSessionKey {
+      try? BellTower.shared.assign(record.bell, to: key)
+    }
   }
 
   @objc func closeShellAction() {

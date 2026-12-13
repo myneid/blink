@@ -43,23 +43,8 @@ private final class BellTokenAlert: UIAlertController {
 extension TermController {
   // Rebuilt by BlinkMenu's uncached provider; reads the persisted local binding.
   @objc func bellMenuElements() -> [UIMenuElement] {
-    guard bell != nil else {
-      let join = UIAction(title: "Join Existing Bell", image: UIImage(systemName: "qrcode")) { [weak self] _ in
-        self?.startPairing(nil)
-      }
-      return [join, UIAction(title: "Create Bell", image: UIImage(systemName: "bell.badge")) { [weak self] _ in
-        Task { @MainActor [weak self] in
-          guard let self = self else { return }
-          do {
-            // Required inputs stay explicit, including the name.
-            let name = self.title.flatMap { $0.isEmpty ? nil : $0 } ?? self.meta.key.uuidString
-            let bell = try self.createBell(name: name)
-            let granted = try await BellTower.shared.requestNotificationPermission()
-            self.showBellToken(bell.senderValue, alertsAvailable: granted)
-          } catch { self.showBellError(error) }
-        }
-      }]
-    }
+    let manager = savedBellMenu()
+    guard bell != nil else { return [manager, joinAction(), createAction()] }
 
     let binding: Bell.LocalBinding?
     let bindingReadable: Bool
@@ -125,7 +110,95 @@ extension TermController {
       elements.append(UIAction(title: summary.isEmpty ? "State received" : summary,
                                attributes: .disabled) { _ in })
     }
-    return elements
+    return [manager] + elements
+  }
+
+  private func joinAction() -> UIAction {
+    UIAction(title: "Join Existing Bell", image: UIImage(systemName: "qrcode")) { [weak self] _ in
+      self?.startPairing(nil)
+    }
+  }
+
+  private func createAction() -> UIAction {
+    UIAction(title: "Create Bell", image: UIImage(systemName: "bell.badge")) { [weak self] _ in
+      self?.editBellName(nil)
+    }
+  }
+
+  private func editBellName(_ record: LiveBellRelay.Record?) {
+    let alert = UIAlertController(title: record == nil ? "Create Bell" : "Rename on This Device",
+      message: "Choose a name (up to 128 UTF-8 bytes).", preferredStyle: .alert)
+    alert.addTextField { field in
+      field.text = record?.label
+      field.placeholder = "Work"
+    }
+    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+    alert.addAction(UIAlertAction(title: record == nil ? "Create" : "Save", style: .default) { [weak self, weak alert] _ in
+      guard let self, let name = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+      Task { @MainActor in
+        guard !name.isEmpty, name.utf8.count <= 128 else {
+          self.showBellAlert(title: "Invalid name", message: "Enter a short, non-empty name.")
+          return
+        }
+        do {
+          if let record {
+            try BellTower.shared.pairingRelay().rename(record.bell.id, to: name)
+          } else {
+            let created = try self.createBell(name: name, replacing: true)
+            let granted = try await BellTower.shared.requestNotificationPermission()
+            self.showBellToken(created.senderValue, alertsAvailable: granted)
+          }
+        } catch { self.showBellError(error) }
+      }
+    })
+    present(alert, animated: true)
+  }
+
+  private func savedBellMenu() -> UIMenu {
+    var items: [UIMenuElement] = []
+    if let relay = try? BellTower.shared.pairingRelay() {
+      for record in relay.savedBells {
+        let selected = record.ownerID == meta.key
+        let use = UIAction(title: selected ? "Detach from This Tab" : "Use in This Tab") { [weak self] _ in
+          guard let self else { return }
+          do { try BellTower.shared.assign(selected ? nil : record.bell, to: self.meta.key) }
+          catch { self.showBellError(error) }
+        }
+        let rename = UIAction(title: "Rename on This Device") { [weak self] _ in self?.editBellName(record) }
+        let isDefault = record.isDefault == true
+        let prefer = UIAction(title: isDefault ? "Clear Default" : "Set as Default") { [weak self] _ in
+          do { try relay.setDefault(isDefault ? nil : record.bell.id) }
+          catch { self?.showBellError(error) }
+        }
+        let remove = UIAction(title: record.joined == true ? "Leave Bell…" : "Delete for Everyone…",
+                              attributes: .destructive) { [weak self] _ in self?.confirmRemoval(record) }
+        let suffix = (isDefault ? " · Default" : "") + (record.joined == true ? " · Joined" : "")
+        items.append(UIMenu(title: record.label + suffix,
+          image: UIImage(systemName: selected ? "checkmark.circle.fill" : "bell"),
+          children: [use, rename, prefer, remove]))
+      }
+    }
+    if bell != nil { items.append(contentsOf: [joinAction(), createAction()]) }
+    if items.isEmpty { items.append(UIAction(title: "No Saved Bells", attributes: .disabled) { _ in }) }
+    return UIMenu(title: "Bell Manager", image: UIImage(systemName: "bell.badge"), children: items)
+  }
+
+  private func confirmRemoval(_ record: LiveBellRelay.Record) {
+    let joined = record.joined == true
+    let action = joined ? "Leave Bell" : "Delete for Everyone"
+    let alert = UIAlertController(title: action + ": " + record.label + "?",
+      message: joined ? "Only this device will stop receiving this bell." :
+        "This permanently stops this bell on every paired device. Existing ring commands will stop working. To keep receiving, detach the tab instead.",
+      preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+    alert.addAction(UIAlertAction(title: action, style: .destructive) { [weak self] _ in
+      do {
+        let relay = try BellTower.shared.pairingRelay()
+        guard relay.savedBells.contains(where: { $0.bell == record.bell && $0.joined == record.joined }) else { return }
+        try BellTower.shared.retireBell(record.bell.id, bellKey: record.bell.bellKey)
+      } catch { self?.showBellError(error) }
+    })
+    present(alert, animated: true)
   }
 
   // Tapping a ring opens an SSH session: to the Blink host chosen here, or to

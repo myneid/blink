@@ -32,7 +32,7 @@
 import Foundation
 import UserNotifications
 
-// Terminal-owned data, stored as a field of TermSessionPayload.
+// Live credentials belong to the relay journal. Legacy terminal archives may also contain a copy.
 struct Bell: Codable, Equatable {
   typealias ID = UUID
   let id: ID
