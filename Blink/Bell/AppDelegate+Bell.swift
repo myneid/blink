@@ -108,8 +108,20 @@ extension AppDelegate {
     let category = UNNotificationCategory(identifier: "BELL_CONFIRM", actions: actions, intentIdentifiers: [])
     let answer = UNNotificationAction(identifier: "BELL_ANSWER", title: "Answer", options: [.foreground, .authenticationRequired])
     let form = UNNotificationCategory(identifier: "BELL_FORM", actions: [answer], intentIdentifiers: [])
+    let menus = BellAskForm.QuickChoices.counts.map { count in
+      let picks = (0..<count).map { index in
+        UNNotificationAction(identifier: BellAskForm.QuickChoices.action(index),
+                             title: "Choose \(index + 1)", options: [.authenticationRequired])
+      }
+      return UNNotificationCategory(identifier: BellAskForm.QuickChoices.category(count),
+                                    actions: picks, intentIdentifiers: [])
+    }
     UNUserNotificationCenter.current().getNotificationCategories { existing in
       var categories = existing.filter { $0.identifier != "BELL_CONFIRM" && $0.identifier != "BELL_FORM" }
+      for menu in menus {
+        categories = categories.filter { $0.identifier != menu.identifier }
+        categories.insert(menu)
+      }
       categories.insert(category)
       categories.insert(form)
       UNUserNotificationCenter.current().setNotificationCategories(categories)
@@ -130,9 +142,20 @@ extension AppDelegate {
           let push = BellMockPush.decode(info, contentSecret: binding.contentSecret),
           let expiry = ask["expires_at"] as? Double, expiry > Date().timeIntervalSince1970 else { completionHandler(); return true }
     if isForm {
+      guard let form = push.form, let secret = binding.contentSecret else { completionHandler(); return true }
+      if let answers = form.quickChoices?.answer(category: response.notification.request.content.categoryIdentifier,
+                                                action: response.actionIdentifier) {
+        BellInbox.remember(envelope, bellID: bellID, id: askID)
+        Task { @MainActor in
+          defer { completionHandler() }
+          guard expiry > Date().timeIntervalSince1970,
+                let verdict = try? BellAskForm.seal(answers, secret: secret, bellID: bellID, askID: askID) else { return }
+          await BellTower.shared.answerAsk(bellID: bellID, askID: askID, verdict: verdict)
+        }
+        return true
+      }
       defer { completionHandler() }
-      guard [UNNotificationDefaultActionIdentifier, "BELL_ANSWER"].contains(response.actionIdentifier),
-            let form = push.form, let secret = binding.contentSecret else { return true }
+      guard [UNNotificationDefaultActionIdentifier, "BELL_ANSWER"].contains(response.actionIdentifier) else { return true }
       BellInbox.remember(envelope, bellID: bellID, id: askID)
       let sheet = BellAnswerSheet(form: form, title: push.preparedTitle ?? "Blink Bell", expiry: expiry,
                                   bellID: bellID, askID: askID, secret: secret)

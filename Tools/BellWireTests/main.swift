@@ -58,3 +58,21 @@ let reply = try BellAskForm.seal([["Red", "Blue"], ["Zoë"]], secret: formSecret
 require(reply.hasPrefix("v2.") && !reply.contains("Blue"), "encrypted reply")
 if CommandLine.arguments.contains("--vector") { print(reply) }
 print("4 encrypted form checks passed")
+
+func choices(_ labels: [String], multi: Bool = false) -> BellAskForm {
+  .init(questions: [.init(question: "Which?", options: labels.map { .init(label: $0, description: nil) },
+                          multiSelect: multi, other: true)])
+}
+let pick = choices(["Red", "Blue", "Green", "Zoë"]).quickChoices!
+require(pick.body == "1. Red\n2. Blue\n3. Green\n4. Zoë", "numbered preview")
+require(pick.answer(category: pick.category, action: "BELL_PICK_4") == [["Zoë"]], "fourth choice")
+require(pick.answer(category: pick.category, action: "BELL_PICK_1") == [["Red"]], "first choice")
+require(pick.answer(category: "BELL_CHOICES_2", action: "BELL_PICK_1") == nil, "category mismatch")
+require(pick.answer(category: pick.category, action: "BELL_PICK_5") == nil, "out of bounds")
+require(pick.answer(category: pick.category, action: "BELL_ANSWER") == nil, "open app does not submit")
+require(choices(["A", "B"], multi: true).quickChoices == nil, "multiple selections")
+require(choices(["A", "B", "C", "D", "E"]).quickChoices == nil, "large menu")
+require(choices([]).quickChoices == nil, "text only")
+require(choices(["A\n2. B"]).quickChoices == nil, "ambiguous label")
+require(formPush.form!.quickChoices == nil, "compound form")
+print("11 quick choice checks passed")
