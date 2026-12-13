@@ -38,3 +38,23 @@ require(BellMockPush.decode(["bell": envelope])?.preparedTitle == "plaintext", "
 envelope.removeValue(forKey: "state"); envelope.removeValue(forKey: "progress")
 require(BellMockPush.decode(["bell": envelope])?.status == nil, "Ring-only has no state effect")
 print("10 Relay codec checks passed (including Go/Swift encrypted golden vector)")
+
+// Go bellproto.Seal: zero test key, nonce 03 followed by 11 zero bytes.
+let formID = url64(Data([2] + Array(repeating: 0, count: 15)))
+let formBell = "01000000000000000000000000000000"
+let formSecret = Data(repeating: 0, count: 32).base64EncodedString()
+var formEnvelope: [String: Any] = [
+  "v": 1, "bell_id": formBell, "id": formID, "ts": Int64(12345), "enc": true,
+  "ask": ["kind": "form", "ask_id": formID],
+  "ct": "AwAAAAAAAAAAAAAArt3ZAKuMtq2a1r8sVzLd7MZcAnFhJzzcWzvhU26HK2GZlG7_v30MnJuypcWy-5nL9HqHdw0NXsnnIbC7Q5ef2Nisu8Qlo1XWGiP2BJ3LbFROU5_pThRMIBHGu3znZVnV9prrNBJgg2eAG_n5NRgBBiiZEXX6__q7S8WKZ4HN9ACo71Ym13u6c_7r3uSn5RVI6CQexWOpuOtOnwm4kGT1jacvASZyvEMGQLfs2MlsIf33-84HM8KRfahNInC-68jyiGSUUe0scL8qtgXQ70LQ"
+]
+let formPush = try BellWireEnvelope.decode(formEnvelope, contentSecret: formSecret)
+require(formPush.form?.questions.first?.multiSelect == true, "multi choice")
+require(formPush.form?.questions.last?.other == true, "custom text")
+formEnvelope["ask"] = ["kind": "confirm", "ask_id": formID]
+require(BellMockPush.decode(["bell": formEnvelope], contentSecret: formSecret) == nil, "no downgrade")
+let reply = try BellAskForm.seal([["Red", "Blue"], ["Zoë"]], secret: formSecret,
+                                bellID: BellWireEnvelope.uuid(formBell)!, askID: formID)
+require(reply.hasPrefix("v2.") && !reply.contains("Blue"), "encrypted reply")
+if CommandLine.arguments.contains("--vector") { print(reply) }
+print("4 encrypted form checks passed")

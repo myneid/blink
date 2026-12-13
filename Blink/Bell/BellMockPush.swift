@@ -39,6 +39,7 @@ struct BellMockPush: Decodable {
   var preparedBody: String? = nil
   /// Set only for encrypted messages whose meta names a host.
   var reconnect: BellReconnect? = nil
+  var form: BellAskForm? = nil
   let mock: Bool
   let bellID: UUID
   let messageID: UUID?
@@ -131,7 +132,46 @@ enum BellWireEnvelope {
     result.preparedTitle = title
     result.preparedBody = body
     if e["enc"] as? Bool == true { result.reconnect = BellReconnect(meta: readable["meta"]) }
+    if let raw = readable["form"], e["enc"] as? Bool == true {
+      guard let ask = e["ask"] as? [String: Any], ask["kind"] as? String == "form",
+            ask["ask_id"] as? String == e["id"] as? String else { throw Invalid.envelope }
+      let form = try JSONDecoder().decode(BellAskForm.self, from: JSONSerialization.data(withJSONObject: raw))
+      guard form.valid else { throw Invalid.envelope }
+      result.form = form
+      result.reconnect = nil
+    }
     return result
+  }
+}
+
+struct BellAskForm: Decodable {
+  struct Question: Decodable {
+    struct Option: Decodable {
+      let label: String
+      let description: String?
+    }
+    let question: String
+    let options: [Option]
+    let multiSelect: Bool
+    let other: Bool
+  }
+  let questions: [Question]
+  var valid: Bool {
+    (1...4).contains(questions.count) && questions.allSatisfy { q in
+      !q.question.isEmpty && q.options.count <= 10 && (!q.options.isEmpty || q.other) &&
+      Set(q.options.map(\.label)).count == q.options.count && q.options.allSatisfy { !$0.label.isEmpty }
+    }
+  }
+
+  enum Invalid: Error { case answer }
+  static func seal(_ answers: [[String]], secret: String, bellID: UUID, askID: String) throws -> String {
+    let data = try JSONEncoder().encode(answers)
+    guard data.count <= 2020, let key = BellWireEnvelope.bytes(secret), key.count == 32 else { throw Invalid.answer }
+    let id = bellID.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    let aad = Data("blinkbell/answer/v2:\(id):\(askID)".utf8)
+    let box = try ChaChaPoly.seal(data, using: SymmetricKey(data: key), authenticating: aad)
+    return "v2." + box.combined.base64EncodedString().replacingOccurrences(of: "+", with: "-")
+      .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
   }
 }
 

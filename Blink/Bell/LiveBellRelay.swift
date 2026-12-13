@@ -389,8 +389,16 @@ extension MockBellRelay: BellRelayOperations {
     if !retired.isEmpty { try save(compacted) }
   }
 
+  func pendingForms(_ id: UUID) async throws -> Set<String> {
+    guard let record = journal.records.first(where: { $0.bell.id == id && !$0.retired }) else { throw Failure.missingRecord }
+    let result = try await request("GET", "/bells/" + Self.wireID(id) + "/asks", bell: record.bell)
+    guard let ids = result["pending"] as? [String] else { throw Failure.invalidResponse }
+    return Set(ids)
+  }
+
   func submitVerdict(bellID: UUID, askID: String, verdict: String) async throws -> String {
-    guard ["approve", "deny"].contains(verdict), let id = BellWireEnvelope.bytes(askID), id.count == 16,
+    let form = verdict.hasPrefix("v2.") && (29...2048).contains(BellWireEnvelope.bytes(String(verdict.dropFirst(3)))?.count ?? 0)
+    guard form || ["approve", "deny"].contains(verdict), let id = BellWireEnvelope.bytes(askID), id.count == 16,
           let record = journal.records.first(where: { $0.bell.id == bellID && !$0.retired }),
           let secret = record.bell.contentSecret, let key = Data(base64Encoded: secret) else { throw Failure.localCredentials }
     if journal.submissions?.contains(where: { $0.askID == askID && $0.bellID == bellID }) != true {

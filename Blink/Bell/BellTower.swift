@@ -118,12 +118,14 @@ import UserNotifications
     }
   }
 
-  func answerAsk(bellID: UUID, askID: String, verdict: String) async {
+  @discardableResult func answerAsk(bellID: UUID, askID: String, verdict: String) async -> String {
     do {
       let status = try await relay.submitVerdict(bellID: bellID, askID: askID, verdict: verdict)
       Zuse.logger(.machine, "Bell").info("Ask result: \(status)")
+      return status
     } catch {
       Zuse.logger(.machine, "Bell").error("Ask response retained for retry: \(error.localizedDescription)")
+      return "retryable_failure"
     }
   }
 

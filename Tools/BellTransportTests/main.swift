@@ -32,6 +32,7 @@ final class FixtureProtocol: URLProtocol {
       Self.enrollmentToken = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["paid_token"] as? String
       body = ["device_id": "00000000-0000-0000-0000-000000000001", "mint_key": "fixture-mint"] }
     if path.hasSuffix("/bindings/self") && (Self.failBind || Self.failedBindingID.map { path.contains($0) } == true) { status = 503 }
+    if path.hasSuffix("/asks") { body = ["pending": ["active"]] }
     if path.hasSuffix("/verdict") {
       if Self.failVerdict { status = 503 }
       else { body = ["status": Self.verdictStatus, "verdict": Self.verdictResult] }
@@ -151,6 +152,13 @@ func hexData(_ hex: String) -> Data {
     let outcome = try await restarted.submitVerdict(bellID: good.id, askID: askID, verdict: "deny")
     require(outcome == "resolved_elsewhere", "original saved choice not overwritten and competing result is truthful")
     require(!restarted.hasPendingOperations, "resolved Ask is not retried")
+    let pending = try await restarted.pendingForms(good.id)
+    require(pending == ["active"], "pending form list")
+    let formID = LiveBellRelay.url64(Data(repeating: 11, count: 16))
+    let answer = try BellAskForm.seal([["A"]], secret: good.contentSecret!, bellID: good.id, askID: formID)
+    FixtureProtocol.verdictResult = answer
+    let sent = try await restarted.submitVerdict(bellID: good.id, askID: formID, verdict: answer)
+    require(sent == "accepted", "encrypted answer submitted")
     FixtureProtocol.verdictStatus = "expired"
     let expired = try await restarted.submitVerdict(bellID: good.id, askID: LiveBellRelay.url64(Data(repeating: 9,count:16)), verdict: "approve")
     require(expired == "expired", "expired Ask remains expired")
