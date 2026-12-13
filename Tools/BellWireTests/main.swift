@@ -58,3 +58,39 @@ let reply = try BellAskForm.seal([["Red", "Blue"], ["Zoë"]], secret: formSecret
 require(reply.hasPrefix("v2.") && !reply.contains("Blue"), "encrypted reply")
 if CommandLine.arguments.contains("--vector") { print(reply) }
 print("4 encrypted form checks passed")
+
+func choices(_ labels: [String], multi: Bool = false) -> BellAskForm {
+  .init(questions: [.init(question: "Which?", options: labels.map { .init(label: $0, description: nil) },
+                          multiSelect: multi, other: true)])
+}
+let pick = choices(["Red", "Blue", "Green", "Zoë"]).quickChoices!
+require(pick.body == "1. Red\n2. Blue\n3. Green\n4. Zoë", "numbered preview")
+require(pick.answer(category: pick.category, action: "BELL_PICK_4") == [["Zoë"]], "fourth choice")
+require(pick.answer(category: pick.category, action: "BELL_PICK_1") == [["Red"]], "first choice")
+require(pick.answer(category: "BELL_CHOICES_2", action: "BELL_PICK_1") == nil, "category mismatch")
+require(pick.answer(category: pick.category, action: "BELL_PICK_5") == nil, "out of bounds")
+require(pick.answer(category: pick.category, action: "BELL_ANSWER") == nil, "open app does not submit")
+require(choices(["A", "B"], multi: true).quickChoices == nil, "multiple selections")
+require(choices(["A", "B", "C", "D", "E"]).quickChoices == nil, "large menu")
+require(choices([]).quickChoices == nil, "text only")
+require(choices(["A\n2. B"]).quickChoices == nil, "ambiguous label")
+require(formPush.form!.quickChoices == nil, "compound form")
+print("11 quick choice checks passed")
+
+let language = choices(["PHP", "Swift", "Go", "Rust"]).quickChoices!
+require(language.buttons.map { $0.label } == ["PHP", "Swift", "Go", "Rust"], "actual option titles")
+require(language.buttons.allSatisfy { language.answer(category: language.category, action: $0.id) == [[$0.label]] }, "button sends displayed answer")
+require(pick.buttons.last?.label == "Zoë" && pick.buttons.last?.id == language.buttons.last?.id, "same category keeps separate labels")
+print("3 notification label checks passed")
+
+// Packaging is part of the notification contract: iOS won't load an
+// extension registered under an unknown extension point, even if signed.
+let plistURL = URL(fileURLWithPath: CommandLine.arguments[1])
+  .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  .appendingPathComponent("BlinkNotificationContent/Info.plist")
+let manifest = try PropertyListSerialization.propertyList(from: Data(contentsOf: plistURL), format: nil) as! [String: Any]
+let ext = manifest["NSExtension"] as! [String: Any]
+require(ext["NSExtensionPointIdentifier"] as? String == "com.apple.usernotifications.content-extension", "notification content extension point")
+let attrs = ext["NSExtensionAttributes"] as! [String: Any]
+require(attrs["UNNotificationExtensionCategory"] as? [String] == BellAskForm.QuickChoices.counts.map(BellAskForm.QuickChoices.category), "registered choice categories")
+print("2 notification registration checks passed")

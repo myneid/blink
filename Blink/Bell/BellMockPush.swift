@@ -163,6 +163,37 @@ struct BellAskForm: Decodable {
     }
   }
 
+  // Stable categories avoid registering private labels globally or overwriting
+  // another pending question's actions. The notification body provides the key.
+  struct QuickChoices {
+    static let counts = 1...4
+    static func category(_ count: Int) -> String { "BELL_CHOICES_\(count)" }
+    static func action(_ index: Int) -> String { "BELL_PICK_\(index + 1)" }
+
+    let question: Question
+    var category: String { Self.category(question.options.count) }
+    var buttons: [(id: String, label: String)] {
+      question.options.enumerated().map { (Self.action($0.offset), $0.element.label) }
+    }
+    var body: String {
+      question.options.enumerated().map { "\($0.offset + 1). \($0.element.label)" }
+        .joined(separator: "\n")
+    }
+    func answer(category: String, action: String) -> [[String]]? {
+      guard category == self.category,
+            let i = question.options.indices.first(where: { Self.action($0) == action }) else { return nil }
+      return [[question.options[i].label]]
+    }
+  }
+
+  var quickChoices: QuickChoices? {
+    guard valid, questions.count == 1, let q = questions.first, !q.multiSelect,
+          QuickChoices.counts.contains(q.options.count),
+          q.options.allSatisfy({ !$0.label.contains(where: { $0.isNewline }) &&
+            !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { return nil }
+    return QuickChoices(question: q)
+  }
+
   enum Invalid: Error { case answer }
   static func seal(_ answers: [[String]], secret: String, bellID: UUID, askID: String) throws -> String {
     let data = try JSONEncoder().encode(answers)

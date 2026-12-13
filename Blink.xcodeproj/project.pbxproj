@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B37500000000000000000072 /* MainInterface.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = B37500000000000000000071 /* MainInterface.storyboard */; };
  A02B462A5D384777A0000001 /* LiveBellRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02B462A5D384777A0000002 /* LiveBellRelay.swift */; };
 		0716B5721CFFAB9300268B5B /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 0716B52A1CFFAB9300268B5B /* AppDelegate.m */; };
 		0716B5741CFFAB9300268B5B /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 0716B52C1CFFAB9300268B5B /* LaunchScreen.storyboard */; };
@@ -485,13 +486,18 @@
 		B31700000000000000000067 /* BellBindingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31700000000000000000003 /* BellBindingStore.swift */; };
 		B31700000000000000000068 /* BellMockPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31700000000000000000004 /* BellMockPush.swift */; };
 		B31700000000000000000069 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31700000000000000000005 /* NotificationService.swift */; };
+		B37500000000000000000069 /* NotificationContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = B37500000000000000000005 /* NotificationContent.swift */; };
 		B3170000000000000000006A /* BellBindingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31700000000000000000003 /* BellBindingStore.swift */; };
+		B3750000000000000000006A /* BellBindingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31700000000000000000003 /* BellBindingStore.swift */; };
 		B3170000000000000000006B /* BellMockPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31700000000000000000004 /* BellMockPush.swift */; };
+		B3750000000000000000006B /* BellMockPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31700000000000000000004 /* BellMockPush.swift */; };
 		B3170000000000000000006C /* BlinkNotificationService.appex in Embed PlugIns */ = {isa = PBXBuildFile; fileRef = B31700000000000000000008 /* BlinkNotificationService.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B3750000000000000000006C /* BlinkNotificationContent.appex in Embed PlugIns */ = {isa = PBXBuildFile; fileRef = B37500000000000000000008 /* BlinkNotificationContent.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B31800000000000000000002 /* BellFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31800000000000000000001 /* BellFlowTests.swift */; };
 		B31800000000000000000003 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31700000000000000000005 /* NotificationService.swift */; };
 		B31900000000000000000002 /* MockBellRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31900000000000000000001 /* MockBellRelay.swift */; };
 		B32000000000000000000001 /* Bell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31100010000000000000001 /* Bell.swift */; };
+		B37500000000000000000070 /* Bell.swift in Sources */ = {isa = PBXBuildFile; fileRef = B31100010000000000000001 /* Bell.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -733,6 +739,13 @@
 			remoteGlobalIDString = B31700000000000000000028;
 			remoteInfo = BlinkNotificationService;
 		};
+		B37500000000000000000029 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EA0BA1831C0CC57B00719C1A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B37500000000000000000028;
+			remoteInfo = BlinkNotificationContent;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -776,6 +789,7 @@
 				9827126B262E4BDB00F883FA /* BlinkFileProviderExtension.appex in Embed PlugIns */,
 				BD9EA1D32718E19000874007 /* BlinkFileProviderExtensionUI.appex in Embed PlugIns */,
 				B3170000000000000000006C /* BlinkNotificationService.appex in Embed PlugIns */,
+				B3750000000000000000006C /* BlinkNotificationContent.appex in Embed PlugIns */,
 			);
 			name = "Embed PlugIns";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -783,6 +797,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		B37500000000000000000071 /* MainInterface.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = MainInterface.storyboard; sourceTree = "<group>"; };
  A02B462A5D384777A0000002 /* LiveBellRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBellRelay.swift; sourceTree = "<group>"; };
 		0716B5291CFFAB9300268B5B /* AppDelegate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		0716B52A1CFFAB9300268B5B /* AppDelegate.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
@@ -1260,9 +1275,13 @@
 		B31700000000000000000003 /* BellBindingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BellBindingStore.swift; sourceTree = "<group>"; };
 		B31700000000000000000004 /* BellMockPush.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BellMockPush.swift; sourceTree = "<group>"; };
 		B31700000000000000000005 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
+		B37500000000000000000005 /* NotificationContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationContent.swift; sourceTree = "<group>"; };
 		B31700000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B37500000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B31700000000000000000007 /* BlinkNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BlinkNotificationService.entitlements; sourceTree = "<group>"; };
+		B37500000000000000000007 /* BlinkNotificationContent.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BlinkNotificationContent.entitlements; sourceTree = "<group>"; };
 		B31700000000000000000008 /* BlinkNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BlinkNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B37500000000000000000008 /* BlinkNotificationContent.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BlinkNotificationContent.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B31800000000000000000001 /* BellFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BellFlowTests.swift; sourceTree = "<group>"; };
 		B31900000000000000000001 /* MockBellRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockBellRelay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -1496,6 +1515,12 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B3170000000000000000001F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B3750000000000000000001F /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = ();
@@ -2474,6 +2499,7 @@
 				BD9EA1CA2718E19000874007 /* BlinkFileProviderExtensionUI */,
 				98271251262E4BDB00F883FA /* BlinkFileProviderExtension */,
 				B31700000000000000000014 /* BlinkNotificationService */,
+				B37500000000000000000014 /* BlinkNotificationContent */,
 				BDCB715F268E1577007D7047 /* BlinkConfig */,
 				BDD6D13827594BF900E76F1F /* BlinkConfigTests */,
 				BDBFA3062728914F00C77798 /* BlinkCode */,
@@ -2500,6 +2526,7 @@
 			children = (
 				EA0BA18B1C0CC57B00719C1A /* Blink.app */,
 				B31700000000000000000008 /* BlinkNotificationService.appex */,
+				B37500000000000000000008 /* BlinkNotificationContent.appex */,
 				D265FBBA2317DD3C0017EAC4 /* BlinkTests.xctest */,
 				07FABB8425C9AEC000E1CC2C /* SSH.framework */,
 				07FABB8C25C9AEC100E1CC2C /* SSHTests.xctest */,
@@ -2543,6 +2570,17 @@
 				B31700000000000000000007 /* BlinkNotificationService.entitlements */,
 			);
 			path = BlinkNotificationService;
+			sourceTree = "<group>";
+		};
+		B37500000000000000000014 /* BlinkNotificationContent */ = {
+			isa = PBXGroup;
+			children = (
+				B37500000000000000000005 /* NotificationContent.swift */,
+				B37500000000000000000071 /* MainInterface.storyboard */,
+				B37500000000000000000006 /* Info.plist */,
+				B37500000000000000000007 /* BlinkNotificationContent.entitlements */,
+			);
+			path = BlinkNotificationContent;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -2940,6 +2978,7 @@
 				BDCB7164268E1577007D7047 /* PBXTargetDependency */,
 				BD9EA1D22718E19000874007 /* PBXTargetDependency */,
 				B3170000000000000000002A /* PBXTargetDependency */,
+				B3750000000000000000002A /* PBXTargetDependency */,
 				D2A9B2FA272E6F26009FCBDE /* PBXTargetDependency */,
 				D22277E02A26115300D4C708 /* PBXTargetDependency */,
 				BDECEA492CDE7544007BBCF6 /* PBXTargetDependency */,
@@ -2975,6 +3014,21 @@
 			name = BlinkNotificationService;
 			productName = BlinkNotificationService;
 			productReference = B31700000000000000000008 /* BlinkNotificationService.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B37500000000000000000028 /* BlinkNotificationContent */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B37500000000000000000032 /* Build configuration list for PBXNativeTarget "BlinkNotificationContent" */;
+			buildPhases = (
+				B3750000000000000000001E /* Sources */,
+				B3750000000000000000001F /* Frameworks */,
+				B37500000000000000000020 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = BlinkNotificationContent;
+			productName = BlinkNotificationContent;
+			productReference = B37500000000000000000008 /* BlinkNotificationContent.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -3111,6 +3165,7 @@
 			projectRoot = "";
 			targets = (
 				B31700000000000000000028 /* BlinkNotificationService */,
+				B37500000000000000000028 /* BlinkNotificationContent */,
 				EA0BA18A1C0CC57B00719C1A /* Blink */,
 				D265FBB92317DD3C0017EAC4 /* BlinkTests */,
 				07FABB8325C9AEC000E1CC2C /* SSH */,
@@ -3331,6 +3386,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B37500000000000000000020 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B37500000000000000000072 /* MainInterface.storyboard in Resources */,
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
@@ -3796,6 +3859,17 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B3750000000000000000001E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B37500000000000000000069 /* NotificationContent.swift in Sources */,
+				B3750000000000000000006A /* BellBindingStore.swift in Sources */,
+				B3750000000000000000006B /* BellMockPush.swift in Sources */,
+				B37500000000000000000070 /* Bell.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -3957,6 +4031,12 @@
 			platformFilter = ios;
 			target = B31700000000000000000028 /* BlinkNotificationService */;
 			targetProxy = B31700000000000000000029 /* PBXContainerItemProxy */;
+		};
+		B3750000000000000000002A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = B37500000000000000000028 /* BlinkNotificationContent */;
+			targetProxy = B37500000000000000000029 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -5548,6 +5628,31 @@
 			};
 			name = Debug;
 		};
+		B37500000000000000000033 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BlinkNotificationContent/BlinkNotificationContent.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2051;
+				INFOPLIST_FILE = BlinkNotificationContent/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 18.7.2;
+				OTHER_LDFLAGS = ("$(inherited)", "-Wl,-needed_framework,UserNotificationsUI", "-framework", UserNotifications, );
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID).BlinkNotificationContent";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BELL_NOTIFICATION_EXTENSION DEBUG";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		B31700000000000000000034 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -5560,6 +5665,31 @@
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
 				MARKETING_VERSION = 18.7.2;
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID).BlinkNotificationService";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) BELL_NOTIFICATION_EXTENSION";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B37500000000000000000034 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BlinkNotificationContent/BlinkNotificationContent.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2051;
+				INFOPLIST_FILE = BlinkNotificationContent/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.6;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				MARKETING_VERSION = 18.7.2;
+				OTHER_LDFLAGS = ("$(inherited)", "-Wl,-needed_framework,UserNotificationsUI", "-framework", UserNotifications, );
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID).BlinkNotificationContent";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -5742,6 +5872,15 @@
 			buildConfigurations = (
 				B31700000000000000000033 /* Debug */,
 				B31700000000000000000034 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B37500000000000000000032 /* Build configuration list for PBXNativeTarget "BlinkNotificationContent" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B37500000000000000000033 /* Debug */,
+				B37500000000000000000034 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
