@@ -500,6 +500,12 @@ struct winsize __winSizeFromJSON(NSDictionary *json) {
   }];
 }
 
+- (void)moshGraphics:(NSString *)base64 {
+  // Only base64 from our native encoder, never remote terminal text.
+  NSString *js = [NSString stringWithFormat:@"window.blinkMoshGraphics('%@')", base64];
+  [_webView evaluateJavaScript:js completionHandler:nil];
+}
+
 - (void)setWidth:(NSInteger)count
 {
   [_webView evaluateJavaScript:term_setWidth(count) completionHandler:nil];

@@ -34,6 +34,7 @@ import Dispatch
 
 import SSH
 import ios_system
+import BlinkFiles
 
 enum MoshError: Error, LocalizedError {
   case NoBinaryAvailable
@@ -77,6 +78,7 @@ enum MoshError: Error, LocalizedError {
   var stdout: OutputStream!
   var stderr: OutputStream!
   var isVerbose: Bool = false
+  private var graphicsThread: Thread?
   private var initialMoshParams: MoshParams? = nil
   private let mcpSession: MCPSession
   private var suspendSemaphore: DispatchSemaphore? = nil
@@ -165,6 +167,12 @@ enum MoshError: Error, LocalizedError {
       moshServerParams = MoshServerParams(key: customKey, udpPort: customUDPPort, remoteIP: remoteIP, versionString: nil)
       log.info("Manual Mosh server bootstrapped with params \(moshServerParams)")
     } else {
+      let defaults = UserDefaults.standard
+      let enabled = defaults.bool(forKey: "mosh.graphics." + command.hostAlias)
+      let install = command.installGraphics || (enabled && defaults.bool(forKey: "mosh.installGraphics." + command.hostAlias))
+      let requested = install || enabled || command.graphics
+      let token = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+      var graphicsReady = false
       let moshServerStartupArgs = getMoshServerStartupArgs(udpPort: moshClientParams.customUDPPort,
                                                            colors: nil,
                                                            exec: moshClientParams.remoteExecCommand)
@@ -200,12 +208,28 @@ enum MoshError: Error, LocalizedError {
         self.mcpSession.setActiveSession()
         self.executeProxyCommand(command: $0, sockIn: $1, sockOut: $2)
       })
-      .flatMap { self.bootstrapMoshServer(on: $0,
+      .flatMap { client -> AnyPublisher<MoshServerParams, Error> in
+        let prepare: AnyPublisher<Bool, Error> = requested
+          ? GraphicsBootstrap.prepare(client, install: install)
+              .catch { _ in Just(false) }.setFailureType(to: Error.self).eraseToAnyPublisher()
+          : Just(false).setFailureType(to: Error.self).eraseToAnyPublisher()
+        return prepare.flatMap { ready -> AnyPublisher<MoshServerParams, Error> in
+          graphicsReady = ready
+          if requested && !ready {
+            print("Graphics unavailable; using ordinary Mosh. Try --install-graphics.", to: &self.stderr)
+          }
+          let wrapper = "\(GraphicsBootstrap.path) run \(token)" +
+            (moshClientParams.remoteExecCommand.map { " " + $0 } ?? "")
+          let args = ready ? self.getMoshServerStartupArgs(udpPort: moshClientParams.customUDPPort,
+                                                           colors: nil, exec: wrapper) : moshServerStartupArgs
+          return self.bootstrapMoshServer(on: client,
                                           sequence: sequence,
                                           experimentalRemoteIP: moshClientParams.experimentalRemoteIP,
                                           family: command.addressFamily,
-                                          args: moshServerStartupArgs,
-                                          withPTY: pty) }
+                                          args: args,
+                                          withPTY: pty)
+        }.eraseToAnyPublisher()
+      }
       //.print()
       .sink(
         receiveCompletion: { completion in
@@ -232,6 +256,9 @@ enum MoshError: Error, LocalizedError {
       guard let _moshServerParams = _moshServerParams else {
         throw MoshError.NoMoshServerArgs
       }
+      if graphicsReady {
+        startGraphics(host: hostName, config: config, token: token)
+      }
       moshServerParams = _moshServerParams
       log.info("Remote Mosh server bootstrapped with params \(moshServerParams)")
 
@@ -243,6 +270,42 @@ enum MoshError: Error, LocalizedError {
     return MoshParams(server: moshServerParams, client: moshClientParams)
   }
 
+  // libssh needs a running RunLoop; mosh_main blocks the session thread.
+  private func startGraphics(host: String, config: SSHClientConfig, token: String) {
+    let worker = Thread { [weak self] in
+      let thread = Thread.current
+      let sink = GraphicsSink { [weak self] batch in
+        DispatchQueue.main.async { [weak self] in
+          guard !thread.isCancelled, let self = self else { return }
+          self.device.view.moshGraphics(batch)
+        }
+      }
+      var connected = false
+      repeat {
+        var finished = false
+        let subscription = SSHClient.dial(host, with: config)
+          .flatMap { client in
+            client.requestExec(command: "\(GraphicsBootstrap.path) read \(token)")
+          }
+          .flatMap { stream -> AnyPublisher<Int, Error> in
+            connected = true
+            return stream.writeTo(sink)
+          }
+          .sink(receiveCompletion: { _ in finished = true }, receiveValue: { _ in })
+        while !finished && !thread.isCancelled {
+          RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        }
+        subscription.cancel()
+        sink.reset()
+        if !connected || thread.isCancelled { break }
+        Thread.sleep(forTimeInterval: 2)
+        connected = false
+      } while !thread.isCancelled
+    }
+    graphicsThread = worker
+    worker.start()
+  }
+
   private func moshMain(_ moshParams: MoshParams) -> Int32 {
     //print("moshMain active")
     
@@ -251,6 +314,8 @@ enum MoshError: Error, LocalizedError {
     stdout.setAutoCR(false)
 
     defer {
+      graphicsThread?.cancel()
+      graphicsThread = nil
       device.rawMode = originalRawMode
       stdout.resetMouseModes()
       stdout.setAutoCR(!originalRawMode)
@@ -598,5 +663,24 @@ extension Publisher {
                 receiveValue: {
       out.printError($0[.message] ?? "")
     })
+  }
+}
+
+private final class GraphicsSink: BlinkFiles.Writer {
+  private var partial = Data()
+  private let deliver: (String) -> Void
+  init(_ deliver: @escaping (String) -> Void) { self.deliver = deliver }
+  func reset() { partial.removeAll(keepingCapacity: false) }
+
+  func write(_ buf: DispatchData, max length: Int) -> AnyPublisher<Int, Error> {
+    partial.append(contentsOf: buf.prefix(length))
+    if let last = partial.lastIndex(of: 10) {
+      deliver(partial[...last].base64EncodedString())
+      partial.removeSubrange(...last)
+    }
+    if partial.count > 16384 {
+      return Fail(error: MoshError.NoMoshServerArgs).eraseToAnyPublisher()
+    }
+    return Just(length).setFailureType(to: Error.self).eraseToAnyPublisher()
   }
 }

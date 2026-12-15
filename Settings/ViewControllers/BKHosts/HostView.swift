@@ -450,6 +450,8 @@ struct HostView: View {
   @State private var _proxyJump: String = ""
   @State private var _sshConfigAttachment: String = HostView.__sshConfigAttachmentExample
 
+  @State private var _graphics = false
+  @State private var _installGraphics = false
   @State private var _moshServer: String = ""
   @State private var _moshPort: String = ""
   @State private var _moshPrediction: BKMoshPrediction = BKMoshPredictionAdaptive
@@ -555,6 +557,10 @@ struct HostView: View {
         Field("Server",  $_moshServer,  next: "moshPort",    placeholder: "path/to/mosh-server")
         Field("Port",    $_moshPort,    next: "moshCommand", placeholder: "UDP PORT[:PORT2]", id: "moshPort", kbType: .numbersAndPunctuation)
         Field("Command", $_moshCommand, next: "Alias",       placeholder: "screen -r or tmux attach", id: "moshCommand")
+        Toggle("Kitty graphics over Mosh", isOn: $_graphics)
+        if _graphics {
+          Toggle("Install or update graphics helper via SSH", isOn: $_installGraphics)
+        }
         FieldMoshCustomOptions(
           prediction: $_moshPrediction,
           overwrite: $_moshPredictOverwrite,
@@ -656,6 +662,8 @@ struct HostView: View {
     _moshPrediction.rawValue = UInt32(host.prediction?.intValue ?? 0)
     _moshPredictOverwrite = host.moshPredictOverwrite == "yes"
     _moshExperimentalIP.rawValue = UInt32(host.moshExperimentalIP?.intValue ?? 0)
+    _graphics = UserDefaults.standard.bool(forKey: "mosh.graphics." + _alias)
+    _installGraphics = UserDefaults.standard.bool(forKey: "mosh.installGraphics." + _alias)
     _moshServer  = host.moshServer ?? ""
     _moshCommand = host.moshStartup ?? ""
     _agentForwardPrompt.rawValue = UInt32(host.agentForwardPrompt?.intValue ?? 0)
@@ -732,6 +740,8 @@ struct HostView: View {
       return
     }
 
+    UserDefaults.standard.set(_graphics, forKey: "mosh.graphics." + _cleanAlias)
+    UserDefaults.standard.set(_graphics && _installGraphics, forKey: "mosh.installGraphics." + _cleanAlias)
     BKHosts.updateHost(host.host, withiCloudId: host.iCloudRecordId, andLastModifiedTime: Date())
     BKiCloudSyncHandler.shared()?.check(forReachabilityAndSync: nil)
     #if targetEnvironment(macCatalyst)
