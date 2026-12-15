@@ -97,6 +97,7 @@ extern NSString * TermViewBrowserReadyNotificationKey;
 - (void)setWidth:(NSInteger)count;
 - (void)setFontSize:(NSNumber *)newSize;
 - (void)write:(NSString *)data;
+- (void)moshGraphics:(NSString *)base64;
 - (void)processKB:(NSString *)str;
 - (void)setCursorBlink:(BOOL)state;
 - (void)setBoldAsBright:(BOOL)state;

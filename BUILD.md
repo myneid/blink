@@ -6,6 +6,12 @@ Blink Shell, this is the recommended but not shortest method.
 You can also clone Blink and obtain a "ready to go"
 tar.gz with all the dependencies as described in the ["Build" section of the README.md file](README.md#build).
 
+## Optional Mosh graphics installer
+Run `sh Tools/blink-graphics/build.sh` before building Blink to include the
+remote helpers. This offline step uses Go 1.22+ on the build machine only.
+Without it Blink can use an already installed helper but cannot provision
+one. See [bridge notes](Tools/blink-graphics/README.md).
+
 ## Requirements
 Please note that to compile and install Blink in your personal
 devices, you need to comply with Apple Developer Terms and Conditions,

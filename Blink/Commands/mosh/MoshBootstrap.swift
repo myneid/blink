@@ -456,3 +456,60 @@ class InstallStaticMoshPrompt {
     }
   }
 }
+
+// Separate from InstallStaticMosh: never replace the user's Mosh server.
+enum GraphicsBootstrap {
+  static let path = "~/.local/blink/blink-graphics"
+  static let version = "blink-graphics/1"
+
+  static func exec(_ client: SSHClient, _ command: String) -> AnyPublisher<String, Error> {
+    client.requestExec(command: command)
+      .flatMap { $0.read(max: 1024) }
+      .map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+      .eraseToAnyPublisher()
+  }
+
+  static func prepare(_ client: SSHClient, install: Bool) -> AnyPublisher<Bool, Error> {
+    exec(client, "\(path) version 2>/dev/null || echo missing")
+      .flatMap { found -> AnyPublisher<Bool, Error> in
+        if found == version { return Just(true).setFailureType(to: Error.self).eraseToAnyPublisher() }
+        guard install else { return Fail(error: MoshError.NoBinaryAvailable).eraseToAnyPublisher() }
+        return upload(client)
+      }.eraseToAnyPublisher()
+  }
+
+  private static func upload(_ client: SSHClient) -> AnyPublisher<Bool, Error> {
+    let staging = "graphics-" + UUID().uuidString
+    let tmp = "~/.local/blink/" + staging
+    return exec(client, "uname -s && uname -m")
+      .tryMap { output -> String in
+        let parts = output.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        let aliases = ["arm64":"arm64", "aarch64":"arm64", "amd64":"amd64",
+                       "x86_64":"amd64", "armv7l":"arm", "riscv64":"riscv64"]
+        guard parts.count == 2, ["darwin","linux","freebsd"].contains(parts[0]),
+              let cpu = aliases[parts[1]],
+              let file = Bundle.main.path(forResource: "blink-graphics-\(parts[0])-\(cpu)",
+                                          ofType: nil, inDirectory: "BlinkGraphics")
+        else { throw MoshError.NoBinaryAvailable }
+        return file
+      }
+      .flatMap { Local().cloneWalkTo($0) }
+      .flatMap { local in
+        client.requestSFTP()
+          .tryMap { try SFTPTranslator(on: $0) }
+          .flatMap { sftp in
+            sftp.cloneWalkTo(MoshServerRemotePath)
+              .catch { _ in sftp.mkPath(path: MoshServerRemotePath) }
+          }
+          .flatMap { $0.copy(from: local, newName: staging) }
+          .last()
+      }
+      .flatMap { _ in
+        exec(client, "chmod 700 \(tmp) && test \"$(\(tmp) version)\" = '\(version)' && mv -f \(tmp) \(path) && \(path) version || echo failed")
+      }
+      .tryMap { result in
+        guard result == version else { throw MoshError.NoBinaryExecFlag }
+        return true
+      }.eraseToAnyPublisher()
+  }
+}

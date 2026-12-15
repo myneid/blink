@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		B37500000000000000000072 /* MainInterface.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = B37500000000000000000071 /* MainInterface.storyboard */; };
  A02B462A5D384777A0000001 /* LiveBellRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02B462A5D384777A0000002 /* LiveBellRelay.swift */; };
+		B01700000000000000000005 /* BlinkGraphics */ = {isa = PBXBuildFile; fileRef = B01700000000000000000006; };
 		B01700000000000000000001 /* kitty.js in Resources */ = {isa = PBXBuildFile; fileRef = B01700000000000000000003; };
 		B01700000000000000000002 /* kitty-integration.js in Resources */ = {isa = PBXBuildFile; fileRef = B01700000000000000000004; };
 		0716B5721CFFAB9300268B5B /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 0716B52A1CFFAB9300268B5B /* AppDelegate.m */; };
@@ -814,6 +815,7 @@
 /* Begin PBXFileReference section */
 		B37500000000000000000071 /* MainInterface.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = MainInterface.storyboard; sourceTree = "<group>"; };
  A02B462A5D384777A0000002 /* LiveBellRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveBellRelay.swift; sourceTree = "<group>"; };
+		B01700000000000000000006 /* BlinkGraphics */ = {isa = PBXFileReference; lastKnownFileType = folder; path = BlinkGraphics; sourceTree = "<group>"; };
 		B01700000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = kitty.js; sourceTree = "<group>"; };
 		B01700000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "kitty-integration.js"; sourceTree = "<group>"; };
 		0716B5291CFFAB9300268B5B /* AppDelegate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
@@ -1640,6 +1642,7 @@
 				CC28B0084D1713A7015F0005 /* BundledPlugins */,
 				0732F04B1D062B9A00AB5438 /* term.html */,
 				D2496F402003941B00E75FE9 /* term.js */,
+				B01700000000000000000006,
 				B01700000000000000000003,
 				B01700000000000000000004,
 				85A34308200A8FAF009324F1 /* term.css */,
@@ -3408,6 +3411,7 @@
 				D2C21F3920FCD7B800F125E0 /* blinkCommandsDictionary.plist in Resources */,
 				D266A9DA27295ECE00C85EED /* blink-uio.min.js in Resources */,
 				D2496F412003941B00E75FE9 /* term.js in Resources */,
+				B01700000000000000000005,
 				B01700000000000000000001,
 				B01700000000000000000002,
 				D21A3FE621943BE200269705 /* dark-spotlight-iphone-40pt@3x.png in Resources */,

@@ -45,6 +45,12 @@ struct MoshCommand: ParsableCommand {
   @Flag(help: "Use Blink's static mosh-server bin on remote .local/blink.")
   var installStatic: Bool = false
 
+  @Flag(help: "Install or update Blink graphics in ~/.local/blink and use it for this session.")
+  var installGraphics = false
+
+  @Flag(help: "Use an already installed Blink graphics helper.")
+  var graphics = false
+
   @Option(
     name: [.customLong("install-static-from")],
     help: "Install custom static mosh-server from path."

@@ -60,6 +60,25 @@
       send: (data) => term.io.sendString(data),
       readFile: async () => null,
     });
+    // Side-channel data is never interpreted as terminal input or script.
+    let graphicsQueue = Promise.resolve();
+    window.blinkMoshGraphics = function(encoded) {
+      const batch = atob(encoded).split('\n');
+      graphicsQueue = graphicsQueue.then(async () => {
+        for (const body of batch) {
+          if (!body || body.length > 16384 ||
+              !/^[A-Za-z0-9,=+-]+(;[A-Za-z0-9+/=]*)?$/.test(body)) continue;
+          const split = body.indexOf(';');
+          const header = (split < 0 ? body : body.slice(0, split))
+            .split(',').filter(k => !k.startsWith('q='));
+          if (header.some(k => k.startsWith('t=') && k !== 't=d')) continue;
+          // Never feed a delayed graphics reply into the interactive shell.
+          await term.graphics.command(header.concat('q=2').join(',') +
+            (split < 0 ? '' : body.slice(split)));
+        }
+      }).catch(() => {});
+      return graphicsQueue;
+    };
     const interpret = term.interpret;
     const held = [];
     let paused = false;

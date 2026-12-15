@@ -1,5 +1,7 @@
 # Kitty graphics in Blink
 
+[Kitty graphics over Mosh: setup, architecture, test and troubleshooting](mosh-graphics.md)
+
 Ports Wink commit `34ac039aeb73f5e9871d118a8644a825c6e757de`
 (`myneid/wink`, GPL-3.0) to Carlos's `bell-client-v8`, separately from Bell Relay.
 
