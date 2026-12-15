@@ -1,5 +1,7 @@
 # Blink Mosh graphics — experimental
 
+[Kitty graphics over Mosh: setup, architecture, test and troubleshooting](../../docs/mosh-graphics.md)
+
 Before building Blink run sh Tools/blink-graphics/build.sh with Go 1.22+
 on the build Mac. This generates eight offline app resources, not Git binaries.
 No Go toolchain, package installer or sudo is required on the remote host.
@@ -22,7 +24,7 @@ Use direct Kitty uploads with virtual placements and Unicode placeholders.
 Cursor-only graphics, files, shared memory, tmux wrappers, proxy-only hosts,
 restore after app termination and prolonged disconnects are not covered.
 Capability queries are answered locally; other commands should use quiet mode.
-Not an end-to-end verified release.
+Live use confirmed in Blink 2080; roaming and other platforms still need testing.
 
     GOPROXY=off go test .
     node renderer.cjs
