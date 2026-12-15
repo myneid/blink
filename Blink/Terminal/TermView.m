@@ -54,6 +54,36 @@ struct winsize __winSizeFromJSON(NSDictionary *json) {
 }
 
 
+@interface BKImageViewer : UIViewController <UIScrollViewDelegate>
+@property(nonatomic,strong) UIImageView *picture;
+@property(nonatomic,strong) UIScrollView *zoom;
+@end
+
+@implementation BKImageViewer
+- (void)viewDidLoad {
+  [super viewDidLoad];
+  self.view.backgroundColor = UIColor.blackColor;
+  self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
+    initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(finish)];
+  self.zoom = [[UIScrollView alloc] initWithFrame:self.view.bounds];
+  self.zoom.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  self.zoom.delegate = self;
+  self.zoom.maximumZoomScale = 16;
+  self.picture.contentMode = UIViewContentModeScaleAspectFit;
+  [self.zoom addSubview:self.picture];
+  [self.view addSubview:self.zoom];
+}
+- (void)viewDidLayoutSubviews {
+  [super viewDidLayoutSubviews];
+  if (self.zoom.zoomScale == 1) {
+    self.picture.frame = (CGRect){CGPointZero, self.zoom.bounds.size};
+    self.zoom.contentSize = self.picture.bounds.size;
+  }
+}
+- (UIView *)viewForZoomingInScrollView:(UIScrollView *)scrollView { return self.picture; }
+- (void)finish { [self dismissViewControllerAnimated:YES completion:nil]; }
+@end
+
 @interface TermView () <WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, UIGestureRecognizerDelegate, UIEditMenuInteractionDelegate>
 @end
 
@@ -686,6 +716,62 @@ struct winsize __winSizeFromJSON(NSDictionary *json) {
 }
 
 //  Since TermView is a WKScriptMessageHandler, it must implement the userContentController:didReceiveScriptMessage method. This is the method that is triggered each time 'interOp' is sent a message from the JavaScript code.
+- (void)imageSaved:(UIImage *)image error:(NSError *)error context:(void *)context {
+  if (!error) return;
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Could not save image", @"Terminal image actions")
+    message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+  [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", @"Terminal image actions") style:UIAlertActionStyleDefault handler:nil]];
+  [self.window.rootViewController presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showTerminalImage:(NSString *)encoded {
+  UIViewController *host = self.window.rootViewController;
+  if (!host || host.presentedViewController || ![encoded isKindOfClass:NSString.class] ||
+      encoded.length > 96000000) return;
+  NSData *png = [[NSData alloc] initWithBase64EncodedString:encoded options:0];
+  UIImage *image = png ? [UIImage imageWithData:png] : nil;
+  if (!image) return;
+  CGRect anchor = CGRectMake(CGRectGetMidX(self.bounds), CGRectGetMidY(self.bounds), 1, 1);
+  UIAlertController *menu = [UIAlertController alertControllerWithTitle:NSLocalizedString(@"Terminal Image", @"Terminal image actions")
+    message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+  menu.popoverPresentationController.sourceView = self;
+  menu.popoverPresentationController.sourceRect = anchor;
+  [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"View Image", @"Terminal image actions") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    BKImageViewer *viewer = [BKImageViewer new];
+    viewer.picture = [[UIImageView alloc] initWithImage:image];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:viewer];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [host presentViewController:nav animated:YES completion:nil];
+  }]];
+  [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Copy Image", @"Terminal image actions") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    [UIPasteboard.generalPasteboard setData:png forPasteboardType:@"public.png"];
+  }]];
+  [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Save to Photos", @"Terminal image actions") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    UIImageWriteToSavedPhotosAlbum(image, self, @selector(imageSaved:error:context:), NULL);
+  }]];
+  [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Save to Files", @"Terminal image actions") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    NSURL *url = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+      URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".png"]];
+    NSError *error = nil;
+    if (![png writeToURL:url options:NSDataWritingFileProtectionComplete error:&error]) {
+      [self imageSaved:image error:error context:NULL];
+      return;
+    }
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+      initForExportingURLs:@[url] asCopy:NO];
+    [host presentViewController:picker animated:YES completion:nil];
+  }]];
+  [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Share…", @"Terminal image actions") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    UIActivityViewController *share = [[UIActivityViewController alloc]
+      initWithActivityItems:@[image] applicationActivities:nil];
+    share.popoverPresentationController.sourceView = self;
+    share.popoverPresentationController.sourceRect = anchor;
+    [host presentViewController:share animated:YES completion:nil];
+  }]];
+  [menu addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"Cancel", @"Terminal image actions") style:UIAlertActionStyleCancel handler:nil]];
+  [host presentViewController:menu animated:YES completion:nil];
+}
+
 - (void)userContentController:(WKUserContentController *)userContentController
       didReceiveScriptMessage:(WKScriptMessage *)message
 {
@@ -693,7 +779,10 @@ struct winsize __winSizeFromJSON(NSDictionary *json) {
   NSString *operation = sentData[@"op"];
   NSDictionary *data = sentData[@"data"] ?: @{};
 
-  if ([operation isEqualToString:@"selectionchange"]) {
+  if ([operation isEqualToString:@"imageMenu"]) {
+    if (message.frameInfo.isMainFrame && [data isKindOfClass:NSDictionary.class])
+      [self showTerminalImage:data[@"png"]];
+  } else if ([operation isEqualToString:@"selectionchange"]) {
     [self _handleSelectionChange:data];
   } else if ([operation isEqualToString:@"sigwinch"]) {
     struct winsize newWinSize = __winSizeFromJSON(data);

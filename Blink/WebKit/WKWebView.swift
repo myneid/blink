@@ -458,7 +458,17 @@ fileprivate struct TermCell: Equatable {
       guard focused, !_mouseDragMode else {
         return
       }
-      _armMouseDrag()
+      _wkWebView?.evaluateJavaScript("t.graphics?.imageGesture?.(\(point.x), \(point.y), true)") { [weak self] result, _ in
+        guard let self, result as? Bool != true, self.focused, !self._mouseDragMode else { return }
+        switch recognizer.state {
+        case .began, .changed:
+          self._armMouseDrag()
+        case .ended:
+          self._armMouseDrag()
+          self._pressMouseDrag(at: self._caretPoint(fallback: point))
+        default: break
+        }
+      }
 
     case .ended:
       guard _mouseDragMode, _mouseDragStartPoint == nil else {

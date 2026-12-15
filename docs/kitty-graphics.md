@@ -66,3 +66,23 @@ PNG chunks, acknowledgments and deletion. Optional:
 Physical iPhone/iPad and live SSH/tmux checks remain manual: Chromium is not
 proof of WKWebView/device behavior. No signed iOS build or device installation
 was performed for this resource-only change.
+
+## View, copy, save, or share an image
+
+Long-press a Kitty image, or tap **Images** in the upper right and choose
+a thumbnail. **View Image** opens a full-screen viewer with pinch zoom.
+**Copy Image** copies PNG data. **Save to Photos** requests permission to
+add photos; **Save to Files** opens the system export picker. **Share…**
+opens the system share sheet. Use **Close** to dismiss the gallery.
+
+The gallery lists visible image IDs in this terminal, not scrollback or
+a saved history. It closes when the set changes. Mosh placeholder strips
+belonging to one image appear as a single item. The export uses the whole
+received bitmap, including parts cropped out of the terminal. Check the
+preview before sharing. A transmitted thumbnail cannot recover the original
+file, filename or metadata. ANSI color blocks are not images.
+
+Exporting to Files stages a protected temporary PNG for the system picker.
+No additional remote request is made by the renderer. The destination you
+choose may upload the image. PNG transfers above 96 million base64 characters
+are declined.
