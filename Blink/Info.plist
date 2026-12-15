@@ -126,6 +126,8 @@
 	<string>Blink will show current track</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>keyboard</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save terminal images you select to your photo library.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan Blink Bell pairing codes or show the FaceCam widget.</string>
 	<key>NSFaceIDUsageDescription</key>

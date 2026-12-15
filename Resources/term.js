@@ -483,6 +483,7 @@ function _setTermCoordinates(event, x, y) {
 }
 
 function term_reportMouseClick(x, y, buttons, display) {
+  if (t.graphics?.imageGesture?.(x, y, false)) return;
   if (!t.prompt) {
     return;
   }
