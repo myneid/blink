@@ -796,6 +796,7 @@ extension SpaceController {
     }
 
     switch cmd {
+    case .appsShow: showSettingsScreen(appsOnly: true)
     case .configShow: showConfigAction()
     case .snippetsShow: showSnippetsAction()
     case .scratchShow: showScratchAction()
@@ -879,6 +880,13 @@ extension SpaceController {
        let key = machine.currentSessionKey {
       try? BellTower.shared.assign(record.bell, to: key)
     }
+  }
+
+  /// Opens an app full screen in a new tab: the tab runs `apps open --here`.
+  func openPluginApp(_ id: String, args: [String] = [], command: String = "apps") {
+    presentedViewController?.dismiss(animated: true)
+    let line = (["apps", "open", "--here", id] + args).map(PluginCommands.quote).joined(separator: " ")
+    _newShellAction(command: line)
   }
 
   @objc func closeShellAction() {
@@ -1033,13 +1041,22 @@ extension SpaceController {
   }
   
   @objc func showConfigAction() {
+    showSettingsScreen(appsOnly: false)
+  }
+
+  /// The Apps screen, as the `apps` command opens it.
+  func showAppsAction() {
+    showSettingsScreen(appsOnly: true)
+  }
+
+  private func showSettingsScreen(appsOnly: Bool) {
     if let shadowWindow = ShadowWindow.shared,
       view.window == shadowWindow {
       
       _ = currentDevice?.view?.webView.resignFirstResponder()
       
       let spCtrl = shadowWindow.windowScene?.windows.first?.rootViewController as? SpaceController
-      spCtrl?.showConfigAction()
+      spCtrl?.showSettingsScreen(appsOnly: appsOnly)
       
       return
     }
@@ -1048,10 +1065,11 @@ extension SpaceController {
       self.currentTerm()?.resignInput()
       let navCtrl = UINavigationController()
       navCtrl.navigationBar.prefersLargeTitles = true
-      let s = SettingsHostingController.createSettings(nav: navCtrl, onDismiss: {
-        [weak self] in self?.focusOnShell()
-      })
-      navCtrl.setViewControllers([s], animated: false)
+      let onDismiss: () -> Void = { [weak self] in self?.focusOnShell() }
+      let screen = appsOnly
+        ? SettingsHostingController.createApps(nav: navCtrl, onDismiss: onDismiss)
+        : SettingsHostingController.createSettings(nav: navCtrl, onDismiss: onDismiss)
+      navCtrl.setViewControllers([screen], animated: false)
       self.present(navCtrl, animated: true, completion: nil)
     }
   }
