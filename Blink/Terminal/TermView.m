@@ -88,6 +88,8 @@ struct winsize __winSizeFromJSON(NSDictionary *json) {
 @end
 
 @implementation TermView {
+  NSString *_imageNonce, *_offerNonce, *_offerBody;
+  NSTimeInterval _imageDeadline;
   WKWebViewGesturesInteraction *_gestureInteraction;
   
   BOOL _jsIsBusy;
@@ -813,6 +815,20 @@ struct winsize __winSizeFromJSON(NSDictionary *json) {
     [[NSNotificationCenter defaultCenter] postNotificationName:TermViewBrowserReadyNotificationKey object:self];
   } else if ([operation isEqualToString:@"ring-bell"]) {
     [_device viewDidReceiveBellRing];
+  } else if ([operation isEqualToString:@"image-accept"]) {
+    if (_offerNonce && [_offerNonce isEqual:data[@"nonce"]]) {
+      NSString *frame = [NSString stringWithFormat:@"\033[200~BWImage:%@:%@\033[201~", _offerNonce, _offerBody];
+      _offerNonce = _offerBody = nil;
+      [_device writeImageFrame:frame];
+    }
+  } else if ([operation isEqualToString:@"image-request"]) {
+    _offerNonce = _offerBody = nil;
+    NSString *nonce = data[@"nonce"];
+    if ([nonce isKindOfClass:NSString.class] && nonce.length == 32 &&
+        [nonce rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"abcdef0123456789"].invertedSet].location == NSNotFound) {
+      _imageNonce = [nonce copy];
+      _imageDeadline = NSProcessInfo.processInfo.systemUptime + 15;
+    }
   } else if ([operation isEqualToString:@"program-status"]) {
     [_device viewProgramStatus:data];
     
@@ -1091,6 +1107,21 @@ static NSString * _sanitizeTextForClipboard(NSString *text) {
 
 - (void)paste:(id)sender
 {
+  if (_imageNonce && NSProcessInfo.processInfo.systemUptime < _imageDeadline && UIPasteboard.generalPasteboard.hasImages) {
+    NSString *nonce = _imageNonce;
+    _imageNonce = nil;
+    UIImage *image = UIPasteboard.generalPasteboard.image;
+    NSData *png = image ? UIImagePNGRepresentation(image) : nil;
+    NSString *body = png.length && png.length <= 3000000 ? [png base64EncodedStringWithOptions:0] : @"error";
+    _offerNonce = nonce;
+    _offerBody = body;
+    [_device viewSendString:[NSString stringWithFormat:@"\033[200~BWOffer:%@\033[201~", nonce]];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+      if ([self->_offerNonce isEqual:nonce]) self->_offerNonce = self->_offerBody = nil;
+    });
+    [self cleanSelection];
+    return;
+  }
   NSString *str = [UIPasteboard generalPasteboard].string;
   if (str) {
     if (_browserView) {

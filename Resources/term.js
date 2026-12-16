@@ -184,6 +184,16 @@ const ProgramStatus = (() => {
     hterm.VT.OSC['7501'] = function(parseState) {
       const s = parseState.args[0] || '';
       const terminal = this.terminal;
+      const accept = /^BWAccept=([a-f0-9]{32})$/.exec(s);
+      if (accept) {
+        _postMessage('image-accept', {nonce: accept[1]});
+        return;
+      }
+      const image = /^BWImage=([a-f0-9]{32})$/.exec(s);
+      if (image) {
+        _postMessage('image-request', {nonce: image[1]});
+        return;
+      }
       if (s.trim() === '?') {
         // Answered synchronously, so it precedes any DA1 reply the program
         // asked for right after: that ordering is the feature test.

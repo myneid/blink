@@ -151,6 +151,7 @@ static int __sizeOfIncompleteSequenceAtTheEnd(const char *buffer, size_t len) {
   // The stream then has access to the "device" or "widget"
   // The Widget then has functions to read from the stream and pass it.
   int _pinput[2];
+  dispatch_queue_t _imageQueue;
   int _poutput[2];
   int _perror[2];
 
@@ -249,8 +250,34 @@ static int __sizeOfIncompleteSequenceAtTheEnd(const char *buffer, size_t len) {
   [self.view processKB:input];
 }
 
+- (void)writeImageFrame:(NSString *)frame
+{
+  if (!_rawMode) return;
+  if (!_imageQueue) _imageQueue = dispatch_queue_create("blink.image-input", DISPATCH_QUEUE_SERIAL);
+  [self writeInDirectly:frame];
+}
+
 - (void)writeInDirectly:(NSString *)input
 {
+  // Once an image starts, serialize subsequent keystrokes behind the paste.
+  if (_imageQueue) {
+    int fd = dup(_pinput[1]);
+    if (fd < 0) return;
+    NSData *bytes = [input dataUsingEncoding:NSUTF8StringEncoding];
+    dispatch_async(_imageQueue, ^{
+      const char *ptr = bytes.bytes;
+      NSUInteger left = bytes.length;
+      while (left) {
+        ssize_t n = write(fd, ptr, left);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        ptr += n;
+        left -= n;
+      }
+      close(fd);
+    });
+    return;
+  }
   NSUInteger len = [input lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
   write(_pinput[1], input.UTF8String, len);
 }

@@ -50,6 +50,7 @@ extern NSString * TermViewBrowserReadyNotificationKey;
 - (void)viewFontSizeChanged:(NSInteger)size;
 - (void)viewWinSizeChanged:(struct winsize)win;
 - (void)viewSendString:(NSString *)data;
+- (void)writeImageFrame:(NSString *)frame;
 - (void)viewCopyString:(NSString *)text;
 - (void)viewShowAlert:(NSString *)title andMessage:(NSString *)message;
 - (void)viewSubmitLine:(NSString *)line;
