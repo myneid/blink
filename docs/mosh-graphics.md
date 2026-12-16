@@ -119,8 +119,8 @@ blink-graphics run
 - **Use direct inline uploads** (`t=d` or omitted), virtual placements and
   Unicode placeholders. Use quiet commands and standard small Kitty chunks
   (for example 4096 base64 characters). Individual frames are bounded at
-  about 16 KiB. This is not a limit on a whole chunked image. File paths,
-  shared memory and animation are not supported. The bridge does not convert
+  about 16 KiB. This is not a limit on a whole chunked image. File paths
+  and shared memory are not supported. Animation frames and controls use the same direct channel. The bridge does not convert
   cursor-based images into placeholders or unwrap tmux passthrough.
 - **Two transports can fail independently.** Mosh can remain interactive
   while new images stop. The reader retries after two seconds if an opened
