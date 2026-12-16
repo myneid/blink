@@ -276,8 +276,10 @@ enum MoshError: Error, LocalizedError {
       let thread = Thread.current
       let sink = GraphicsSink { [weak self] batch in
         DispatchQueue.main.async { [weak self] in
-          guard !thread.isCancelled, let self = self else { return }
-          self.device.view.moshGraphics(batch)
+          // The session can outlive its device or terminal during detach.
+          // Resolve both at delivery time, never retain a stale view.
+          guard !thread.isCancelled, let view = self?.device?.view else { return }
+          view.moshGraphics(batch)
         }
       }
       var connected = false
