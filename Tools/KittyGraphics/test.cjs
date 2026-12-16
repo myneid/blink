@@ -33,6 +33,45 @@ const assert = require('node:assert/strict');
       };
       term.decorate(document.getElementById('terminal'));
     }));
+    if (process.env.VIDEO_APC) await page.evaluate(async capture => {
+      const g = term.graphics;
+      const deliver = window.blinkMoshGraphics;
+      const find = label => Array.from(g.t.document_.querySelectorAll('button')).find(b => b.textContent === label);
+      const waitFor = async condition => {
+        for (let n=0; n<100; n++) {
+          if (condition()) return;
+          await new Promise(r => setTimeout(r,50));
+        }
+        throw Error('Timeout: '+condition);
+      };
+      const packets = atob(capture).split(String.fromCharCode(27)+'_G').slice(1).map(p=>p.slice(0,-2));
+      const asBatch = parts => btoa(parts.join(String.fromCharCode(10)));
+      await deliver(asBatch(packets.slice(1)));
+      if (find('▶ Play video')) throw Error('accepted missing first packet');
+      await deliver(asBatch(packets));
+      const button = find('▶ Play video');
+      if (!button || g.t.document_.querySelector('video')) throw Error('missing offer or autoplay');
+      button.click();
+      const v = g.t.document_.querySelector('video');
+      v.muted = true;
+      await waitFor(() => v.error || v.currentTime > 0.1);
+      if (v.error) throw Error('decoder: '+v.error.message);
+      if (!v.controls || !v.videoWidth || !v.playsInline || !v.src.startsWith('blob:')) throw Error('missing controls or video');
+      const audio = v.audioTracks ? v.audioTracks.length : Number(v.webkitAudioDecodedByteCount > 0);
+      if (!audio) throw Error('no audio track');
+      v.pause();
+      v.currentTime = 2;
+      await waitFor(() => !v.seeking && Math.abs(v.currentTime-2) < 0.1);
+      v.parentNode.querySelector('button').click();
+      if (v.isConnected || v.hasAttribute('src') || !v.paused) throw Error('failed cleanup');
+      await deliver(asBatch(packets));
+      if (find('▶ Play video')) throw Error('reopened on replay');
+      const second = atob(capture).replace(/,i=[0-9]+,/g, ',i=3000000000,');
+      t.interpret(second);
+      await waitFor(() => find('▶ Play video'));
+      g.dismissVideo();
+      console.log('video checks passed');
+    }, require('fs').readFileSync(process.env.VIDEO_APC).toString('base64'));
     const passed = await page.evaluate(async () => {
       const passed = [];
       const check = (condition, name) => { if (!condition) throw new Error(name); passed.push(name); };

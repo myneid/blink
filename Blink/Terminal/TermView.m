@@ -207,6 +207,7 @@ struct winsize __winSizeFromJSON(NSDictionary *json) {
 - (void)_addWebView
 {
   WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
+  configuration.allowsInlineMediaPlayback = YES;
   if (@available(iOS 18.0, *)) {
     configuration.writingToolsBehavior = UIWritingToolsBehaviorNone;
   }
