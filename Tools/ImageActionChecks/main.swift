@@ -34,21 +34,47 @@ final class Hook: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         g.above.append(el);
       }
       if (g.imageGesture(80,80,true) || !g.imageGesture(14,16,true)) throw Error('hit test');
-      g.imageButton.hidden = false;
+      g.refreshGallery();
       g.imageButton.click();
       const tiles = document.querySelectorAll('button img');
       if (tiles.length !== 1) throw Error('gallery dedup');
       tiles[0].click();
+      g.refreshGallery();
+      if (!tiles[0].isConnected) throw Error('unchanged gallery rebuilt');
       g.images.get(1).seq = 2;
       tiles[0].click();
       if (g.visibleImages().size !== 0) throw Error('stale ID');
+      const checkOpen = count => {
+        if (g.imageButton.hidden || !g.imageButton.textContent.includes('Close') ||
+            document.querySelectorAll('button img').length !== count) throw Error('gallery lost');
+      };
+      g.refreshGallery();
+      checkOpen(0);
+      for (const el of g.above.children) el.kittySeq = 2;
+      g.refreshGallery();
+      checkOpen(1);
+      g.images.get(1).seq = 3;
+      for (const el of g.above.children) el.kittySeq = 3;
+      g.refreshGallery();
+      checkOpen(1);
+      tiles[0].click();
+      document.querySelector('button img').click();
+      g.imageButton.click();
+      if (document.querySelector('button img') || g.imageButton.hidden) throw Error('close');
+      g.imageButton.click();
+      checkOpen(1);
+      g.images.clear();
+      g.refreshGallery();
+      checkOpen(0);
+      g.imageButton.click();
+      if (!g.imageButton.hidden) throw Error('empty close');
       await new Promise(resolve => setTimeout(resolve, 100));
       return true;
       """, arguments: [:], in: nil, in: .page) { result in
-        guard case .success(let ok as Bool) = result, ok, self.exports == 2 else {
+        guard case .success(let ok as Bool) = result, ok, self.exports == 3 else {
           print("FAIL", result, self.exports); exit(1)
         }
-        print("PASS: image hold, text miss, deduplication, full-size PNG, stale ID rejection")
+        print("PASS: image hold, text miss, deduplication, full-size PNG, stale ID rejection, redraw, empty recovery, close and reopen")
         exit(0)
       }
   }
