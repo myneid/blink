@@ -12,7 +12,9 @@ images; placements/cropping/scaling/deletion; relative placements; Unicode
 placeholder virtual placements (including tmux-style RGB image IDs); scrollback,
 native scrolling, alternate screens and resize; CSI 14/16/18 size reports.
 
-Animation is unsupported. Local-file, temporary-file and shared-memory transfers
+Use `kitten icat --transfer-mode=stream example.gif` in a direct terminal. The sender decodes the GIF into Kitty frames; sending raw GIF bytes or a single converted PNG does not animate. For Mosh, use a sender with Unicode placeholders. Playback supports frame uploads and edits (`a=f`), timing, seeking and loops (`a=a`), and composition (`a=c`). Each frame uses a full RGBA bitmap, sharing the 320 MiB image budget, with at most 4096 frames per image. This is not a video decoder.
+
+Local-file, temporary-file and shared-memory transfers
 are deliberately unavailable: terminal output cannot read/delete files in Blink's
 sandbox. Use inline transfers over SSH. Compressed data requires the browser's
 `DecompressionStream` support.
