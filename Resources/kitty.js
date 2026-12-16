@@ -453,8 +453,9 @@ class BlinkGraphics {
       panel.remove();
       panel.replaceChildren();
       toolbar.textContent = '▧ Images';
+      toolbar.hidden = !this.visibleImages().size;
     };
-    this.closeGallery = close;
+
     const encode = (image, scale = 1) => {
       const c = doc.createElement('canvas');
       c.width = Math.max(1, Math.round(image.width * scale));
@@ -467,22 +468,33 @@ class BlinkGraphics {
     const open = (id, seq) => {
       const image = this.images.get(id);
       if (!image || image.seq !== seq || !Array.from(this.visibleImages().values()).includes(image)) {
-        close();
+        this.refreshGallery();
         return;
       }
       const png = encode(image).split(',')[1];
       if (!png || png.length > 96000000) {
-        toolbar.textContent = 'Image too large';
+        if (!panel.isConnected) toolbar.textContent = 'Image too large';
+        else toolbar.textContent = '× Close · Image too large';
         return;
       }
       const handlers = window.webkit.messageHandlers;
       (handlers.wink || handlers.interOp).postMessage({op: 'imageMenu', data: {png}});
     };
-    toolbar.onclick = e => {
-      e.stopPropagation();
-      if (panel.isConnected) return close();
+    let rendered = null;
+    this.refreshGallery = () => {
+      const images = [...new Set(this.visibleImages().values())];
+      toolbar.hidden = !panel.isConnected && !images.length;
+      if (!panel.isConnected) return;
+      const key = images.map(i => i.id + ':' + i.seq).join(',');
+      if (key === rendered) return;
+      const scroll = panel.scrollTop;
       toolbar.textContent = '× Close';
-      for (const image of new Set(this.visibleImages().values())) {
+      panel.replaceChildren();
+      if (!images.length) {
+        panel.style.color = 'white';
+        panel.textContent = 'No images visible';
+      }
+      for (const image of images) {
         const {id, seq, width, height} = image;
         const tile = doc.createElement('button');
         tile.style.cssText = 'background:#30323c;color:white;border:0;border-radius:8px;padding:10px;margin:4px;font:13px system-ui';
@@ -499,7 +511,15 @@ class BlinkGraphics {
         tile.onclick = () => open(id, seq);
         panel.appendChild(tile);
       }
+      rendered = key;
+      panel.scrollTop = scroll;
+    };
+    toolbar.onclick = e => {
+      e.stopPropagation();
+      if (panel.isConnected) return close();
+      rendered = null;
       doc.body.appendChild(panel);
+      this.refreshGallery();
     };
     const hit = (x, y) => {
       if (panel.isConnected || toolbar.contains(doc.elementFromPoint(x, y))) return null;
@@ -668,12 +688,7 @@ class BlinkGraphics {
         zIndex: String(Math.max(-2147483647, Math.min(2147483647, p.z))),
       });
     }
-    if (this.imageButton) {
-      const ids = [...new Set(Array.from(this.visibleImages().values(), i => i.seq))].join(",");
-      if (ids !== this.galleryIDs) this.closeGallery();
-      this.galleryIDs = ids;
-      this.imageButton.hidden = !ids;
-    }
+    this.refreshGallery?.();
   }
 
   /** Draws images over runs of U+10EEEE placeholder cells. */
