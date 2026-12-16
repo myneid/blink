@@ -58,6 +58,19 @@ class SSHClientConfigProvider {
     logCancel = logger.sink { [weak self] in self?.printLn($0, err: true) }
   }
   
+  // The Mosh reader must not consume terminal input or accept a new host key.
+  static func graphicsConfig(host: BKSSHHost, using device: TermDevice) throws -> SSHClientConfig {
+    let provider = try SSHClientConfigProvider(using: device)
+    let agent = provider.agent(for: host)
+    var methods: [AuthMethod] = [AuthAgent(agent)]
+    if let password = host.password, !password.isEmpty {
+      methods.append(AuthPassword(with: password))
+    }
+    return host.sshClientConfig(authMethods: methods, verifyHostCallback: { _ in
+      Fail(error: SSHError.authError(msg: "Graphics reader requires a trusted host")).eraseToAnyPublisher()
+    }, agent: agent, logger: provider.logger)
+  }
+
   // Return HostName, SSHClientConfig for the server
   static func config(host: BKSSHHost, using device: TermDevice) throws -> SSHClientConfig {
     let prov = try SSHClientConfigProvider(using: device)

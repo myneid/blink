@@ -120,6 +120,7 @@ enum MoshError: Error, LocalizedError {
     // In Swift we need to cast.
     if let initialMoshParams = self.sessionParams as? MoshParams,
        initialMoshParams.hasEncodedState() {
+      restoreGraphics(initialMoshParams)
       return moshMain(initialMoshParams)
     } else {
       let command: MoshCommand
@@ -155,6 +156,7 @@ enum MoshError: Error, LocalizedError {
     hostName = resolved.hostName
     config = try SSHClientConfigProvider.config(host: host, using: device)
 
+    var graphicsResume: Data?
     let moshClientParams = MoshClientParams(extending: command)
     let moshServerParams: MoshServerParams
     if let customKey = command.customKey {
@@ -257,7 +259,12 @@ enum MoshError: Error, LocalizedError {
         throw MoshError.NoMoshServerArgs
       }
       if graphicsReady {
-        startGraphics(host: hostName, config: config, token: token)
+        let route = GraphicsRoute(alias: command.hostAlias, host: hostName, user: config.user,
+                                  port: config.port, identity: command.identityFile, token: token)
+        graphicsResume = try? JSONEncoder().encode(route)
+        if let reader = try? SSHClientConfigProvider.graphicsConfig(host: host, using: device) {
+          startGraphics(host: hostName, config: reader, token: token)
+        }
       }
       moshServerParams = _moshServerParams
       log.info("Remote Mosh server bootstrapped with params \(moshServerParams)")
@@ -267,7 +274,20 @@ enum MoshError: Error, LocalizedError {
       }
     }
 
-    return MoshParams(server: moshServerParams, client: moshClientParams)
+    let params = MoshParams(server: moshServerParams, client: moshClientParams)
+    params.graphicsResume = graphicsResume
+    return params
+  }
+
+  private func restoreGraphics(_ params: MoshParams) {
+    guard let route = GraphicsRoute.decode(params.graphicsResume), let device = self.device else { return }
+    var options = ["user": route.user, "port": route.port, "compression": "no"]
+    options["identityfile"] = route.identity
+    guard let resolved = try? BKConfig().resolveHost(alias: route.alias, extending: BKSSHHost(content: options)),
+          resolved.hostName == route.host,
+          let config = try? SSHClientConfigProvider.graphicsConfig(host: resolved.host, using: device),
+          config.user == route.user, config.port == route.port else { return }
+    startGraphics(host: route.host, config: config, token: route.token)
   }
 
   // libssh needs a running RunLoop; mosh_main blocks the session thread.
@@ -282,27 +302,39 @@ enum MoshError: Error, LocalizedError {
           view.moshGraphics(batch)
         }
       }
-      var connected = false
-      repeat {
-        var finished = false
+      var retry = GraphicsRetry()
+      while !thread.isCancelled {
+        let finished = DispatchSemaphore(value: 0)
+        var stop = false
+        let started = ProcessInfo.processInfo.systemUptime
         let subscription = SSHClient.dial(host, with: config)
           .flatMap { client in
             client.requestExec(command: "\(GraphicsBootstrap.path) read \(token)")
           }
           .flatMap { stream -> AnyPublisher<Int, Error> in
-            connected = true
             return stream.writeTo(sink)
           }
-          .sink(receiveCompletion: { _ in finished = true }, receiveValue: { _ in })
-        while !finished && !thread.isCancelled {
+          .sink(receiveCompletion: { completion in
+            if case .failure(let error) = completion, let ssh = error as? SSHError {
+              switch ssh {
+              case .authFailed, .authError, .notImplemented: stop = true
+              default: break
+              }
+            }
+            finished.signal()
+          }, receiveValue: { _ in })
+        while !thread.isCancelled && finished.wait(timeout: .now()) == .timedOut {
           RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
         }
         subscription.cancel()
+        if thread.isCancelled || stop { break }
         sink.reset()
-        if !connected || thread.isCancelled { break }
-        Thread.sleep(forTimeInterval: 2)
-        connected = false
-      } while !thread.isCancelled
+        let delay = retry.next(after: ProcessInfo.processInfo.systemUptime - started)
+        let until = ProcessInfo.processInfo.systemUptime + delay
+        while !thread.isCancelled && ProcessInfo.processInfo.systemUptime < until {
+          Thread.sleep(forTimeInterval: 0.25)
+        }
+      }
     }
     graphicsThread = worker
     worker.start()
@@ -684,5 +716,31 @@ private final class GraphicsSink: BlinkFiles.Writer {
       return Fail(error: MoshError.NoMoshServerArgs).eraseToAnyPublisher()
     }
     return Just(length).setFailureType(to: Error.self).eraseToAnyPublisher()
+  }
+}
+
+private struct GraphicsRoute: Codable {
+  let alias, host, user, port: String
+  let identity: String?
+  let token: String
+
+  static func decode(_ data: Data?) -> Self? {
+    // The token is interpolated into a remote command. Never trust archive contents.
+    guard let data, let route = try? JSONDecoder().decode(Self.self, from: data),
+          !route.alias.isEmpty, !route.host.isEmpty, !route.user.isEmpty,
+          let port = UInt16(route.port), port > 0,
+          route.token.utf8.count == 32,
+          route.token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+    else { return nil }
+    return route
+  }
+}
+
+private struct GraphicsRetry {
+  private var delay: TimeInterval = 2
+  mutating func next(after duration: TimeInterval) -> TimeInterval {
+    if duration >= 30 { delay = 2 }
+    defer { delay = min(30, delay * 2) }
+    return delay
   }
 }
