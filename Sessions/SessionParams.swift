@@ -60,6 +60,7 @@ public extension EncodedStateBacked {
 }
 
 @objc class MoshParams: NSObject, NSSecureCoding, BKSessionParamsSnapshotting, EncodedStateBacked {
+  var graphicsResume: Data?
   @objc var ip: String? = nil
   @objc var port: String? = nil
   @objc var key: String? = nil
@@ -75,7 +76,7 @@ public extension EncodedStateBacked {
   override init() { super.init() }
   
   private enum Key: String, CodingKey {
-    case ip, port, key, predictionMode, predictOverwrite, startupCmd, serverPath, experimentalRemoteIp
+    case graphicsResume, ip, port, key, predictionMode, predictOverwrite, startupCmd, serverPath, experimentalRemoteIp
   }
   
   // Satisfy @objc protocol by forwarding to helpers:
@@ -84,6 +85,7 @@ public extension EncodedStateBacked {
   @objc func putEncodedState(_ data: Data) { _putEncodedStateDefault(data) }
   
   func encode(with coder: NSCoder) {
+    coder.bk_encode(graphicsResume, for: Key.graphicsResume)
     coder.bk_encode(ip, for: Key.ip)
     coder.bk_encode(port, for: Key.port)
     coder.bk_encode(key, for: Key.key)
@@ -97,6 +99,9 @@ public extension EncodedStateBacked {
   required init?(coder: NSCoder) {
     super.init()
     
+    if coder.containsValue(forKey: Key.graphicsResume.stringValue) {
+      graphicsResume = coder.bk_decode(for: Key.graphicsResume)
+    }
     self.ip = coder.bk_decode(for: Key.ip)
     self.port = coder.bk_decode(for: Key.port)
     self.key = coder.bk_decode(for: Key.key)
@@ -111,6 +116,7 @@ public extension EncodedStateBacked {
   static var supportsSecureCoding: Bool { true }
   
   public func copy(from params: MoshParams) {
+    graphicsResume = params.graphicsResume
     self.ip = params.ip
     self.port = params.port
     self.key = params.key

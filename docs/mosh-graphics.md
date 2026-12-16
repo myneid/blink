@@ -123,9 +123,13 @@ blink-graphics run
   shared memory and animation are not supported. The bridge does not convert
   cursor-based images into placeholders or unwrap tmux passthrough.
 - **Two transports can fail independently.** Mosh can remain interactive
-  while new images stop. The reader retries after two seconds if an opened
-  stream ends. A failed initial connection or unsuccessful redial stops the
-  retry loop. A successful reconnect replays recent commands, not a snapshot
+  while new images stop. Graphics-enabled sessions save the route and helper
+  token with Mosh state, not passwords or private keys. Start one fresh
+  session after upgrading: older snapshots do not include this information.
+  Restore reopens the SSH reader, not a new Mosh server. Failed connections
+  retry after 2, 4, 8, 16 and then 30 seconds. Authentication failures and
+  untrusted host keys stop recovery; use a trusted host and agent or saved
+  password. A successful reconnect replays recent commands, not a snapshot
   of every image. The in-memory history holds at most 32 MiB or 16,384 frames;
   eviction can split an upload. A slow reader can be disconnected rather
   than stalling typing. Long outages, app restoration, proxy-only routes and
