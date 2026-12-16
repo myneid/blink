@@ -359,6 +359,7 @@ struct TerminalPreviewCell: UIViewRepresentable {
     func viewSend(_ data: String!) {}
     func viewCopy(_ text: String!) {}
     func viewShowAlert(_ title: String!, andMessage message: String!) {}
+    func writeImageFrame(_ frame: String!) {}
     func viewSubmitLine(_ line: String!) {}
     func viewAPICall(_ api: String!, andJSONRequest request: String!) {}
     func viewNotify(_ data: [AnyHashable: Any]!) {}
