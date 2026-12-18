@@ -337,3 +337,10 @@ span.emoji {
   -webkit-text-size-adjust: 90%;
   vertical-align: top;
 }
+
+/* Supply missing terminal icons without replacing the user's text font. */
+@font-face {
+  font-family: "Symbols Nerd Font Mono";
+  src: url("Fonts/SymbolsNerdFontMono-Regular.ttf") format("truetype");
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD, U+100000-10FFFD;
+}
