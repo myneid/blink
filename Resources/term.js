@@ -566,7 +566,7 @@ function term_setFontSize(size) {
 
 function term_setFontFamily(name, fontSizeDetectionMethod) {
   window.fontSizeDetectionMethod = fontSizeDetectionMethod;
-  term_set('font-family', name + ', "Pragmata Pro Mono"');
+  term_set('font-family', name + ', "Symbols Nerd Font Mono", "Pragmata Pro Mono"');
 }
 
 function term_setClipboardWrite(state) {
@@ -767,7 +767,8 @@ function waitForFontFamily(callback) {
     return callback();
   }
 
-  const families = fontFamily.split(/\s*,\s*/);
+  // The symbol face has no Latin sample for WebFont's width probe.
+  const families = fontFamily.split(/\s*,\s*/).filter(f => f !== '"Symbols Nerd Font Mono"');
 
   WebFont.load({
     custom: {families},
